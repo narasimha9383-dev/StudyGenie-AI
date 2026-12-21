@@ -13,6 +13,7 @@ import logging
 import math
 import os
 import socket
+import time
 from typing import Any, Dict, List, Optional, Sequence
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -28,6 +29,8 @@ logger = logging.getLogger("StudyGenie.AIGateway")
 DEFAULT_BASE_URL = "https://ai-gateway.vercel.sh/v1"
 GEMINI_OPENAI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
 _EMBED_BATCH_SIZE = 64
+_RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
+_MAX_RETRY_ATTEMPTS = 4
 
 
 class AIGatewayError(RuntimeError):
@@ -180,33 +183,60 @@ def _post_json(endpoint: str, body: Dict[str, Any], *, timeout: float) -> Dict[s
         )
 
     url = f"{get_base_url()}/{endpoint.lstrip('/')}"
-    req = Request(
-        url,
-        data=json.dumps(body).encode("utf-8"),
-        headers={
-            "Content-Type": "application/json",
-            "Authorization": f"Bearer {token}",
-        },
-        method="POST",
-    )
-    try:
-        with urlopen(req, timeout=timeout) as resp:
-            raw = resp.read().decode("utf-8")
-    except HTTPError as exc:
-        detail = _extract_error_detail(exc, token)
-        msg, no_retry = _friendly_http_error(exc.code, detail)
-        raise AIGatewayError(msg, status_code=exc.code, no_retry=no_retry) from exc
-    except (TimeoutError, socket.timeout) as exc:
-        raise AIGatewayError(
-            f"Vercel AI Gateway request timed out after {timeout:.0f}s.",
-            timeout=True,
-        ) from exc
-    except (URLError, OSError) as exc:
-        reason = _redact(str(getattr(exc, "reason", exc)), token)
-        raise AIGatewayError(
-            f"Vercel AI Gateway connection failed: {reason}",
-            unavailable=True,
-        ) from exc
+    encoded_body = json.dumps(body).encode("utf-8")
+    raw = ""
+    last_error: Optional[AIGatewayError] = None
+
+    for attempt in range(_MAX_RETRY_ATTEMPTS):
+        req = Request(
+            url,
+            data=encoded_body,
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {token}",
+            },
+            method="POST",
+        )
+        try:
+            with urlopen(req, timeout=timeout) as resp:
+                raw = resp.read().decode("utf-8")
+            last_error = None
+            break
+        except HTTPError as exc:
+            detail = _extract_error_detail(exc, token)
+            msg, no_retry = _friendly_http_error(exc.code, detail)
+            last_error = AIGatewayError(msg, status_code=exc.code, no_retry=no_retry)
+            if exc.code in _RETRYABLE_STATUS_CODES and attempt < _MAX_RETRY_ATTEMPTS - 1:
+                delay = min(3.0, 0.6 * (2 ** attempt))
+                logger.warning(
+                    "Transient AI provider HTTP %s on %s (attempt %d/%d); retrying in %.1fs",
+                    exc.code, endpoint, attempt + 1, _MAX_RETRY_ATTEMPTS, delay,
+                )
+                time.sleep(delay)
+                continue
+            raise last_error from exc
+        except (TimeoutError, socket.timeout) as exc:
+            last_error = AIGatewayError(
+                f"Vercel AI Gateway request timed out after {timeout:.0f}s.",
+                timeout=True,
+            )
+            if attempt < _MAX_RETRY_ATTEMPTS - 1:
+                time.sleep(min(3.0, 0.6 * (2 ** attempt)))
+                continue
+            raise last_error from exc
+        except (URLError, OSError) as exc:
+            reason = _redact(str(getattr(exc, "reason", exc)), token)
+            last_error = AIGatewayError(
+                f"Vercel AI Gateway connection failed: {reason}",
+                unavailable=True,
+            )
+            if attempt < _MAX_RETRY_ATTEMPTS - 1:
+                time.sleep(min(3.0, 0.6 * (2 ** attempt)))
+                continue
+            raise last_error from exc
+
+    if last_error is not None:
+        raise last_error
 
     try:
         payload = json.loads(raw)

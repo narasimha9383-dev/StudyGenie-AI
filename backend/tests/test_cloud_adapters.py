@@ -136,6 +136,29 @@ class TestAIGateway(unittest.TestCase):
         self.assertIn("402", str(ctx.exception))
         self.assertNotIn(secret, str(ctx.exception))
 
+    def test_retries_transient_503_then_succeeds(self) -> None:
+        err_503 = HTTPError(
+            "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+            503,
+            "Service Unavailable",
+            hdrs=None,  # type: ignore[arg-type]
+            fp=io.BytesIO(json.dumps({"error": {"message": "Service Unavailable"}}).encode("utf-8")),
+        )
+        ok_resp = MagicMock()
+        ok_resp.__enter__.return_value = ok_resp
+        ok_resp.__exit__.return_value = False
+        ok_resp.read.return_value = json.dumps(
+            {"choices": [{"message": {"content": "Recovered!"}}]}
+        ).encode("utf-8")
+
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "test-key", "AI_GATEWAY_BASE_URL": ""}, clear=False), \
+             patch.object(ai_gateway, "urlopen", side_effect=[err_503, ok_resp]) as mock_open, \
+             patch.object(ai_gateway.time, "sleep") as mock_sleep:
+            text = ai_gateway.chat_completion([{"role": "user", "content": "hi"}])
+        self.assertEqual(text, "Recovered!")
+        self.assertEqual(mock_open.call_count, 2)
+        mock_sleep.assert_called_once()
+
 
 class TestPgVectorStore(unittest.TestCase):
     def test_add_retrieve_and_tenant_isolation(self) -> None:
