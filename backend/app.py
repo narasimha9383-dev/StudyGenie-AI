@@ -20,7 +20,7 @@ from flask import Flask, jsonify
 from flask_cors import CORS
 
 from core.config import CHROMA_PERSIST_DIR, get_port
-from core.db import close_db, init_db
+from core.db import close_db, get_db_backend_name, init_db
 from core.errors import register_error_handlers
 from routes.auth_routes import auth_bp
 from routes.chat_routes import chat_bp
@@ -86,6 +86,7 @@ def create_app(*, testing: bool = False) -> Flask:
                 "success": True,
                 "status": "ok",
                 "backend": "flask",
+                "db_backend": get_db_backend_name(),
                 "llm_provider": provider,
                 "llm_model": _active_model_name(provider),
                 "chroma_dir": CHROMA_PERSIST_DIR,
@@ -98,9 +99,9 @@ def create_app(*, testing: bool = False) -> Flask:
 def main() -> None:
     try:
         init_db()
-        logger.info("MongoDB connected.")
+        logger.info("%s connected.", get_db_backend_name())
     except Exception as exc:
-        logger.error("Server startup aborted because MongoDB is unavailable: %s", exc)
+        logger.error("Server startup aborted because database (%s) is unavailable: %s", get_db_backend_name(), exc)
         raise SystemExit(1) from exc
 
     def _shutdown(*_args) -> None:

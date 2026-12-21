@@ -1,4 +1,9 @@
-"""MongoDB connection, indexes, and JSON serialization helpers."""
+"""Database connection, indexes, and JSON serialization helpers.
+
+Supports Neon / PostgreSQL via ``DATABASE_URL`` (using the JSONB document-store
+adapter in ``core.postgres_db``) and falls back to MongoDB via ``MONGO_URI`` when
+``DATABASE_URL`` is unset.
+"""
 
 from __future__ import annotations
 
@@ -9,15 +14,21 @@ from bson import ObjectId
 from pymongo import ASCENDING, DESCENDING, MongoClient
 from pymongo.database import Database
 
-from core.config import get_mongo_uri
+from core.config import get_database_url, get_mongo_uri, is_postgres_enabled
 from core.errors import APIError
+from core.postgres_db import PostgresDatabase
 
 _client: MongoClient | None = None
-_db: Database | None = None
+_db: Database | PostgresDatabase | None = None
+_pg_db: PostgresDatabase | None = None
 
 
 def utc_now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def get_db_backend_name() -> str:
+    return "postgresql" if is_postgres_enabled() else "mongodb"
 
 
 def get_client() -> MongoClient:
@@ -27,22 +38,33 @@ def get_client() -> MongoClient:
     return _client
 
 
-def get_db() -> Database:
-    global _db
-    if _db is None:
-        client = get_client()
-        db = client.get_default_database()
-        if db is None:
-            db = client["studygenie-ai"]
-        _db = db
+def get_db() -> Database | PostgresDatabase:
+    global _db, _pg_db
+    if _db is not None:
+        return _db
+    if is_postgres_enabled():
+        if _pg_db is None:
+            _pg_db = PostgresDatabase(get_database_url())
+        return _pg_db
+    client = get_client()
+    db = client.get_default_database()
+    if db is None:
+        db = client["studygenie-ai"]
+    _db = db
     return _db
 
 
-def init_db() -> Database:
-    """Verify MongoDB reachability and ensure collection indexes exist."""
-    client = get_client()
-    client.admin.command("ping")
-    db = get_db()
+def init_db() -> Database | PostgresDatabase:
+    """Verify database reachability and ensure collection/table indexes exist."""
+    if is_postgres_enabled():
+        db = get_db()
+        assert isinstance(db, PostgresDatabase)
+        db.ping()
+        db.ensure_schema()
+    else:
+        client = get_client()
+        client.admin.command("ping")
+        db = get_db()
 
     db.users.create_index([("email", ASCENDING)], unique=True)
     db.users.create_index([("firebaseUid", ASCENDING)], unique=True, sparse=True)
@@ -58,7 +80,10 @@ def init_db() -> Database:
 
 
 def close_db() -> None:
-    global _client, _db
+    global _client, _db, _pg_db
+    if _pg_db is not None:
+        _pg_db.close()
+        _pg_db = None
     if _client is not None:
         _client.close()
         _client = None

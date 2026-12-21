@@ -65,6 +65,15 @@ def get_mongo_uri() -> str:
     return os.getenv("MONGO_URI", "mongodb://127.0.0.1:27017/studygenie-ai").strip()
 
 
+def get_database_url() -> str:
+    return os.getenv("DATABASE_URL", "").strip()
+
+
+def is_postgres_enabled() -> bool:
+    url = get_database_url().lower()
+    return url.startswith("postgresql://") or url.startswith("postgres://")
+
+
 def get_jwt_secret() -> str:
     return os.getenv("JWT_SECRET", "").strip()
 
