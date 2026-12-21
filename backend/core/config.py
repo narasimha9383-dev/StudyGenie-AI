@@ -93,7 +93,7 @@ def get_ai_gateway_model() -> str:
     if explicit:
         return explicit
     if os.getenv("GEMINI_API_KEY", "").strip() or "generativelanguage.googleapis.com" in os.getenv("AI_GATEWAY_BASE_URL", "").lower():
-        return "gemini-2.5-flash"
+        return "gemini-3.5-flash-lite"
     return "google/gemini-2.5-flash-lite"
 
 
