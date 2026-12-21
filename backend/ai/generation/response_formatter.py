@@ -23,7 +23,7 @@ Design Goals
 - Defensive parsing
 - No unsafe eval()
 - No execution of model-generated code
-- Compatible with local LLMs and OpenRouter models
+- Compatible with local Qwen models
 - Backward compatible with existing StudyGenie services
 
 Author : StudyGenie AI
@@ -37,27 +37,17 @@ import logging
 import re
 from typing import Any, Dict, List, Optional, Tuple, Union, cast
 
-
-# ============================================================
 # Logger
-# ============================================================
 
 logger = logging.getLogger(__name__)
 
-
-# ============================================================
 # Type Aliases
-# ============================================================
 
 JSONDict = Dict[str, Any]
 JSONList = List[Any]
 JSONValue = Union[JSONDict, JSONList]
 
-
-# ============================================================
 # Custom Exception
-# ============================================================
-
 
 class ResponseFormatterError(Exception):
     """
@@ -65,11 +55,7 @@ class ResponseFormatterError(Exception):
     or validation fails.
     """
 
-
-# ============================================================
 # Response Formatter
-# ============================================================
-
 
 class ResponseFormatter:
     """
@@ -87,32 +73,18 @@ class ResponseFormatter:
     - returns predictable application-level responses
     """
 
-    # ========================================================
     # Configuration
-    # ========================================================
 
     MAX_RESPONSE_CHARS = 2_000_000
 
     MAX_JSON_DEPTH = 20
 
     # Supported JSON wrapper keys returned by different models.
-    QUIZ_WRAPPER_KEYS = (
-        "questions",
-        "quiz",
-        "items",
-        "data",
-    )
+    QUIZ_WRAPPER_KEYS = ("questions", "quiz", "items", "data")
 
-    QA_WRAPPER_KEYS = (
-        "questions",
-        "qa",
-        "items",
-        "data",
-    )
+    QA_WRAPPER_KEYS = ("questions", "qa", "items", "data")
 
-    # ========================================================
     # Generic Helpers
-    # ========================================================
 
     @staticmethod
     def _is_non_empty_string(value: Any) -> bool:
@@ -120,10 +92,7 @@ class ResponseFormatter:
         Check whether a value is a non-empty string.
         """
 
-        return (
-            isinstance(value, str)
-            and bool(value.strip())
-        )
+        return (isinstance(value, str) and bool(value.strip()))
 
     @staticmethod
     def _safe_string(value: Any) -> str:
@@ -152,15 +121,10 @@ class ResponseFormatter:
 
         return []
 
-    # ========================================================
     # Clean Response
-    # ========================================================
 
     @classmethod
-    def clean_response(
-        cls,
-        text: str,
-    ) -> str:
+    def clean_response(cls, text: str) -> str:
         """
         Clean raw LLM output.
 
@@ -186,58 +150,33 @@ class ResponseFormatter:
         cleaned = cleaned.lstrip("\ufeff")
 
         # Remove opening Markdown code fence.
-        cleaned = re.sub(
-            r"^\s*```(?:json|JSON)?[ \t]*\r?\n?",
-            "",
-            cleaned,
-        )
+        cleaned = re.sub(r"^\s*```(?:json|JSON)?[ \t]*\r?\n?", "", cleaned)
 
         # Remove closing Markdown code fence.
-        cleaned = re.sub(
-            r"\r?\n?\s*```\s*$",
-            "",
-            cleaned,
-        )
+        cleaned = re.sub(r"\r?\n?\s*```\s*$", "", cleaned)
 
         return cleaned.strip()
 
-    # ========================================================
     # Response Size Validation
-    # ========================================================
 
     @classmethod
-    def _validate_response_size(
-        cls,
-        text: str,
-    ) -> None:
+    def _validate_response_size(cls, text: str) -> None:
         """
         Prevent unexpectedly huge LLM responses.
         """
 
         if len(text) > cls.MAX_RESPONSE_CHARS:
-            raise ResponseFormatterError(
-                "LLM response exceeds the maximum allowed size."
-            )
+            raise ResponseFormatterError("LLM response exceeds the maximum allowed size.")
 
-    # ========================================================
     # JSON Extraction
-    # ========================================================
 
     @staticmethod
-    def _find_json_start_positions(
-        text: str,
-    ) -> List[int]:
+    def _find_json_start_positions(text: str) -> List[int]:
         """
         Find possible JSON object/array starting positions.
         """
 
-        return [
-            match.start()
-            for match in re.finditer(
-                r"[\[{]",
-                text,
-            )
-        ]
+        return [match.start() for match in re.finditer(r"[\[{]", text)]
 
     @staticmethod
     def _remove_trailing_json_commas(text: str) -> str:
@@ -285,15 +224,10 @@ class ResponseFormatter:
 
         return "".join(output)
 
-    # ========================================================
     # JSON Parsing
-    # ========================================================
 
     @classmethod
-    def parse_json(
-        cls,
-        text: str,
-    ) -> JSONValue:
+    def parse_json(cls, text: str) -> JSONValue:
         """
         Safely parse JSON from an LLM response.
 
@@ -315,21 +249,16 @@ class ResponseFormatter:
         cleaned = cls.clean_response(text)
 
         if not cleaned:
-            raise ResponseFormatterError(
-                "LLM returned an empty response."
-            )
+            raise ResponseFormatterError("LLM returned an empty response.")
 
         cls._validate_response_size(cleaned)
 
-        # ----------------------------------------------------
         # Direct JSON parsing
-        # ----------------------------------------------------
 
         try:
             parsed = json.loads(cleaned)
 
         except json.JSONDecodeError as direct_error:
-
             repaired = cls._remove_trailing_json_commas(cleaned)
 
             if repaired != cleaned:
@@ -342,9 +271,7 @@ class ResponseFormatter:
                     if isinstance(parsed, (dict, list)):
                         return parsed
 
-            # ------------------------------------------------
             # Attempt JSON fragment extraction
-            # ------------------------------------------------
 
             decoder = json.JSONDecoder()
 
@@ -358,47 +285,30 @@ class ResponseFormatter:
                         parsed, _ = decoder.raw_decode(fragment)
 
                         if isinstance(parsed, (dict, list)):
-                            logger.debug(
-                                "Recovered JSON fragment from LLM response."
-                            )
+                            logger.debug("Recovered JSON fragment from LLM response.")
                             return parsed
 
                     except json.JSONDecodeError:
                         continue
 
-            logger.warning(
-                "Unable to parse structured LLM response: %s",
-                direct_error.msg,
-            )
+            logger.warning("Unable to parse structured LLM response: %s", direct_error.msg)
 
             raise ResponseFormatterError(
                 f"JSON parsing failed: "
                 f"{direct_error.msg}."
             ) from direct_error
 
-        # ----------------------------------------------------
         # Validate top-level JSON type
-        # ----------------------------------------------------
 
-        if not isinstance(
-            parsed,
-            (dict, list),
-        ):
-            raise ResponseFormatterError(
-                "JSON response must be an object or an array."
-            )
+        if not isinstance(parsed, (dict, list)):
+            raise ResponseFormatterError("JSON response must be an object or an array.")
 
         return parsed
 
-    # ========================================================
     # Notes Validation
-    # ========================================================
 
     @classmethod
-    def validate_notes(
-        cls,
-        notes: Any,
-    ) -> bool:
+    def validate_notes(cls, notes: Any) -> bool:
         """
         Validate StudyGenie Notes structure.
 
@@ -414,43 +324,24 @@ class ResponseFormatter:
         if not isinstance(notes, dict):
             return False
 
-        required_strings = (
-            "title",
-            "summary",
-        )
+        required_strings = ("title", "summary")
 
-        required_lists = (
-            "key_concepts",
-            "important_points",
-            "revision_tips",
-        )
+        required_lists = ("key_concepts", "important_points", "revision_tips")
 
         for field in required_strings:
-
-            if not cls._is_non_empty_string(
-                notes.get(field)
-            ):
+            if not cls._is_non_empty_string(notes.get(field)):
                 return False
 
         for field in required_lists:
-
-            if not isinstance(
-                notes.get(field),
-                list,
-            ):
+            if not isinstance(notes.get(field), list):
                 return False
 
         return True
 
-    # ========================================================
     # Quiz Validation
-    # ========================================================
 
     @classmethod
-    def validate_quiz(
-        cls,
-        quiz: Any,
-    ) -> bool:
+    def validate_quiz(cls, quiz: Any) -> bool:
         """
         Validate multiple-choice quiz questions.
         """
@@ -462,7 +353,6 @@ class ResponseFormatter:
             return False
 
         for item in quiz:
-
             if not isinstance(item, dict):
                 return False
 
@@ -472,67 +362,44 @@ class ResponseFormatter:
 
             answer = item.get("answer")
 
-            explanation = item.get(
-                "explanation"
-            )
+            explanation = item.get("explanation")
 
             # Question
-            if not cls._is_non_empty_string(
-                question
-            ):
+            if not cls._is_non_empty_string(question):
                 return False
 
             # Options
-            if not isinstance(
-                options,
-                list,
-            ):
+            if not isinstance(options, list):
                 return False
 
             if len(options) != 4:
                 return False
 
             for option in options:
-
-                if not cls._is_non_empty_string(
-                    option
-                ):
+                if not cls._is_non_empty_string(option):
                     return False
 
-            normalized_options = {
-                re.sub(r"\s+", " ", option.strip().lower())
-                for option in options
-            }
+            normalized_options = {re.sub(r"\s+", " ", option.strip().lower()) for option in options}
             if len(normalized_options) != 4:
                 return False
 
             # Answer
-            if not cls._is_non_empty_string(
-                answer
-            ):
+            if not cls._is_non_empty_string(answer):
                 return False
 
             if re.sub(r"\s+", " ", answer.strip().lower()) not in normalized_options:
                 return False
 
             # Explanation
-            if not isinstance(
-                explanation,
-                str,
-            ):
+            if not isinstance(explanation, str):
                 return False
 
         return True
 
-    # ========================================================
     # Flashcard Validation
-    # ========================================================
 
     @classmethod
-    def validate_flashcards(
-        cls,
-        cards: Any,
-    ) -> bool:
+    def validate_flashcards(cls, cards: Any) -> bool:
         """
         Validate front/back flashcards.
         """
@@ -544,31 +411,21 @@ class ResponseFormatter:
             return False
 
         for card in cards:
-
             if not isinstance(card, dict):
                 return False
 
-            if not cls._is_non_empty_string(
-                card.get("front")
-            ):
+            if not cls._is_non_empty_string(card.get("front")):
                 return False
 
-            if not cls._is_non_empty_string(
-                card.get("back")
-            ):
+            if not cls._is_non_empty_string(card.get("back")):
                 return False
 
         return True
 
-    # ========================================================
     # Q&A Validation
-    # ========================================================
 
     @classmethod
-    def validate_qa(
-        cls,
-        items: Any,
-    ) -> bool:
+    def validate_qa(cls, items: Any) -> bool:
         """
         Validate descriptive question-answer pairs.
 
@@ -583,18 +440,13 @@ class ResponseFormatter:
             return False
 
         for item in items:
-
             if not isinstance(item, dict):
                 return False
 
-            if not cls._is_non_empty_string(
-                item.get("question")
-            ):
+            if not cls._is_non_empty_string(item.get("question")):
                 return False
 
-            if not cls._is_non_empty_string(
-                item.get("answer")
-            ):
+            if not cls._is_non_empty_string(item.get("answer")):
                 return False
 
             if item.get("options"):
@@ -608,87 +460,53 @@ class ResponseFormatter:
 
         return True
 
-    # ========================================================
     # Success Envelope
-    # ========================================================
 
     @staticmethod
-    def success(
-        data: Any,
-    ) -> Dict[str, Any]:
+    def success(data: Any) -> Dict[str, Any]:
         """
         Return a standardized successful response.
         """
 
-        return {
-            "success": True,
-            "data": data,
-        }
+        return {"success": True, "data": data}
 
-    # ========================================================
     # Error Envelope
-    # ========================================================
 
     @staticmethod
-    def error(
-        message: str,
-    ) -> Dict[str, Any]:
+    def error(message: str) -> Dict[str, Any]:
         """
         Return a standardized error response.
         """
 
-        return {
-            "success": False,
-            "error": str(message),
-        }
+        return {"success": False, "error": str(message)}
 
-    # ========================================================
     # Parse Notes
-    # ========================================================
 
     @classmethod
-    def parse_notes(
-        cls,
-        text: str,
-    ) -> Dict[str, Any]:
+    def parse_notes(cls, text: str) -> Dict[str, Any]:
         """
         Parse and validate Notes response.
         """
 
         notes = cls.parse_json(text)
 
-        if not isinstance(
-            notes,
-            dict,
-        ):
-            raise ResponseFormatterError(
-                "Invalid Notes format: expected an object."
-            )
+        if not isinstance(notes, dict):
+            raise ResponseFormatterError("Invalid Notes format: expected an object.")
 
         if not cls.validate_notes(notes):
-            raise ResponseFormatterError(
-                "Invalid Notes format."
-            )
+            raise ResponseFormatterError("Invalid Notes format.")
 
         return notes
 
-    # ========================================================
     # Normalize Quiz Wrapper
-    # ========================================================
 
     @classmethod
-    def _unwrap_quiz(
-        cls,
-        quiz: JSONValue,
-    ) -> Any:
+    def _unwrap_quiz(cls, quiz: JSONValue) -> Any:
         """
         Normalize common quiz wrapper structures.
         """
 
-        if not isinstance(
-            quiz,
-            dict,
-        ):
+        if not isinstance(quiz, dict):
             return quiz
 
         # Example:
@@ -698,36 +516,21 @@ class ResponseFormatter:
         # }
 
         for key in cls.QUIZ_WRAPPER_KEYS:
-
             value = quiz.get(key)
 
-            if isinstance(
-                value,
-                list,
-            ):
+            if isinstance(value, list):
                 return value
 
         # Single quiz item returned as object.
-        if (
-            "question" in quiz
-            and (
-                "options" in quiz
-                or "choices" in quiz
-            )
-        ):
+        if ("question" in quiz and ("options" in quiz or "choices" in quiz)):
             return [quiz]
 
         return quiz
 
-    # ========================================================
     # Normalize Quiz Item
-    # ========================================================
 
     @classmethod
-    def _normalize_quiz_item(
-        cls,
-        item: Any,
-    ) -> Any:
+    def _normalize_quiz_item(cls, item: Any) -> Any:
         """
         Normalize one quiz item.
 
@@ -741,228 +544,119 @@ class ResponseFormatter:
         - A/B/C/D answer
         """
 
-        if not isinstance(
-            item,
-            dict,
-        ):
+        if not isinstance(item, dict):
             return item
 
-        question = item.get(
-            "question",
-            item.get(
-                "prompt",
-                "",
-            ),
-        )
+        question = item.get("question", item.get("prompt", ""))
 
-        options = item.get(
-            "options"
-        )
+        options = item.get("options")
 
-        if not isinstance(
-            options,
-            list,
-        ):
-            options = item.get(
-                "choices"
-            )
+        if not isinstance(options, list):
+            options = item.get("choices")
 
-        if not isinstance(
-            options,
-            list,
-        ):
+        if not isinstance(options, list):
             options = []
 
-        answer = item.get(
-            "answer"
-        )
+        answer = item.get("answer")
 
         if answer is None:
+            answer = item.get("correct_answer", item.get("correctAnswer"))
 
-            answer = item.get(
-                "correct_answer",
-                item.get(
-                    "correctAnswer"
-                ),
-            )
-
-        # ----------------------------------------------------
         # Numeric answer index
-        # ----------------------------------------------------
 
-        if (
-            isinstance(answer, int)
-            and isinstance(options, list)
-            and 0 <= answer < len(options)
-        ):
+        if (isinstance(answer, int) and isinstance(options, list) and 0 <= answer < len(options)):
             answer = options[answer]
 
-        # ----------------------------------------------------
         # A/B/C/D answer
-        # ----------------------------------------------------
 
         if (
             isinstance(answer, str)
             and len(answer.strip()) == 1
             and answer.strip().upper() in "ABCD"
         ):
+            index = (ord(answer.strip().upper()) - ord("A"))
 
-            index = (
-                ord(
-                    answer.strip().upper()
-                )
-                - ord("A")
-            )
-
-            if (
-                isinstance(options, list)
-                and 0 <= index < len(options)
-            ):
+            if (isinstance(options, list) and 0 <= index < len(options)):
                 answer = options[index]
 
-        explanation = item.get(
-            "explanation"
-        )
+        explanation = item.get("explanation")
 
         if explanation is None:
             explanation = ""
 
         normalized = {
             **item,
-            "question": cls._safe_string(
-                question
-            ),
+            "question": cls._safe_string(question),
             "options": options,
-            "answer": cls._safe_string(
-                answer
-            ),
-            "explanation": cls._safe_string(
-                explanation
-            ),
+            "answer": cls._safe_string(answer),
+            "explanation": cls._safe_string(explanation),
         }
 
         return normalized
 
-    # ========================================================
     # Parse Quiz
-    # ========================================================
 
     @classmethod
-    def parse_quiz(
-        cls,
-        text: str,
-    ) -> List[Dict[str, Any]]:
+    def parse_quiz(cls, text: str) -> List[Dict[str, Any]]:
         """
         Parse, normalize, and validate quiz response.
         """
 
         quiz = cls.parse_json(text)
 
-        quiz = cls._unwrap_quiz(
-            quiz
-        )
+        quiz = cls._unwrap_quiz(quiz)
 
-        if not isinstance(
-            quiz,
-            list,
-        ):
-            raise ResponseFormatterError(
-                "Invalid Quiz format: expected a list."
-            )
+        if not isinstance(quiz, list):
+            raise ResponseFormatterError("Invalid Quiz format: expected a list.")
 
-        normalized = [
-            cls._normalize_quiz_item(item)
-            for item in quiz
-        ]
+        normalized = [cls._normalize_quiz_item(item) for item in quiz]
 
-        if not cls.validate_quiz(
-            normalized
-        ):
-            raise ResponseFormatterError(
-                "Invalid Quiz format."
-            )
+        if not cls.validate_quiz(normalized):
+            raise ResponseFormatterError("Invalid Quiz format.")
 
-        return cast(
-            List[Dict[str, Any]],
-            normalized,
-        )
+        return cast(List[Dict[str, Any]], normalized)
 
-    # ========================================================
     # Parse Flashcards
-    # ========================================================
 
     @classmethod
-    def parse_flashcards(
-        cls,
-        text: str,
-    ) -> List[Dict[str, Any]]:
+    def parse_flashcards(cls, text: str) -> List[Dict[str, Any]]:
         """
         Parse and validate flashcards.
         """
 
         cards = cls.parse_json(text)
 
-        if not isinstance(
-            cards,
-            list,
-        ):
-            raise ResponseFormatterError(
-                "Invalid Flashcard format: expected a list."
-            )
+        if not isinstance(cards, list):
+            raise ResponseFormatterError("Invalid Flashcard format: expected a list.")
 
-        if not cls.validate_flashcards(
-            cards
-        ):
-            raise ResponseFormatterError(
-                "Invalid Flashcard format."
-            )
+        if not cls.validate_flashcards(cards):
+            raise ResponseFormatterError("Invalid Flashcard format.")
 
-        return cast(
-            List[Dict[str, Any]],
-            cards,
-        )
+        return cast(List[Dict[str, Any]], cards)
 
-    # ========================================================
     # Normalize Q&A Wrapper
-    # ========================================================
 
     @classmethod
-    def _unwrap_qa(
-        cls,
-        data: JSONValue,
-    ) -> Any:
+    def _unwrap_qa(cls, data: JSONValue) -> Any:
         """
         Normalize common Q&A wrapper structures.
         """
 
-        if not isinstance(
-            data,
-            dict,
-        ):
+        if not isinstance(data, dict):
             return data
 
         for key in cls.QA_WRAPPER_KEYS:
-
             value = data.get(key)
 
-            if isinstance(
-                value,
-                list,
-            ):
+            if isinstance(value, list):
                 return value
 
         return data
 
-    # ========================================================
     # Normalize Q&A Item
-    # ========================================================
 
     @classmethod
-    def _deduplicate_key_points(
-        cls,
-        answer: Any,
-        key_points: Any,
-    ) -> List[str]:
+    def _deduplicate_key_points(cls, answer: Any, key_points: Any) -> List[str]:
         """Keep only short, non-repetitive points not already stated verbatim.
 
         The renderer places ``answer`` before ``key_points``. Returning a second
@@ -989,140 +683,75 @@ class ResponseFormatter:
         return kept
 
     @classmethod
-    def _normalize_qa_item(
-        cls,
-        item: Any,
-    ) -> Any:
+    def _normalize_qa_item(cls, item: Any) -> Any:
         """
         Normalize one descriptive Q&A item.
         """
 
-        if not isinstance(
-            item,
-            dict,
-        ):
+        if not isinstance(item, dict):
             return item
 
-        question = item.get(
-            "question",
-            item.get(
-                "prompt",
-                "",
-            ),
-        )
+        question = item.get("question", item.get("prompt", ""))
 
-        answer = item.get(
-            "answer",
-            item.get(
-                "explanation",
-                "",
-            ),
-        )
+        answer = item.get("answer", item.get("explanation", ""))
 
-        key_points = item.get(
-            "key_points"
-        )
+        key_points = item.get("key_points")
 
         if key_points is None:
-            key_points = item.get(
-                "keyPoints",
-                [],
-            )
+            key_points = item.get("keyPoints", [])
 
         key_points = cls._deduplicate_key_points(answer, key_points)
 
         return {
             **item,
-            "question": cls._safe_string(
-                question
-            ),
-            "answer": cls._safe_string(
-                answer
-            ),
+            "question": cls._safe_string(question),
+            "answer": cls._safe_string(answer),
             "key_points": key_points,
         }
 
-    # ========================================================
     # Parse Q&A
-    # ========================================================
 
     @classmethod
-    def parse_qa(
-        cls,
-        text: str,
-    ) -> List[Dict[str, Any]]:
+    def parse_qa(cls, text: str) -> List[Dict[str, Any]]:
         """
         Parse, normalize, and validate descriptive Q&A.
         """
 
         data = cls.parse_json(text)
 
-        data = cls._unwrap_qa(
-            data
-        )
+        data = cls._unwrap_qa(data)
 
-        if not isinstance(
-            data,
-            list,
-        ):
-            raise ResponseFormatterError(
-                "Invalid descriptive Q&A format: "
-                "expected a list."
-            )
+        if not isinstance(data, list):
+            raise ResponseFormatterError("Invalid descriptive Q&A format: " "expected a list.")
 
-        normalized = [
-            cls._normalize_qa_item(item)
-            for item in data
-        ]
+        normalized = [cls._normalize_qa_item(item) for item in data]
 
-        if not cls.validate_qa(
-            normalized
-        ):
-            raise ResponseFormatterError(
-                "Invalid descriptive Q&A format."
-            )
+        if not cls.validate_qa(normalized):
+            raise ResponseFormatterError("Invalid descriptive Q&A format.")
 
-        return cast(
-            List[Dict[str, Any]],
-            normalized,
-        )
+        return cast(List[Dict[str, Any]], normalized)
 
-    # ========================================================
     # Generic Parse + Validate Helper
-    # ========================================================
 
     @classmethod
-    def parse_and_validate(
-        cls,
-        text: str,
-        validator: Any,
-        response_name: str,
-    ) -> JSONValue:
+    def parse_and_validate(cls, text: str, validator: Any, response_name: str) -> JSONValue:
         """
         Generic parser/validator helper.
 
         Useful for future structured response types.
         """
 
-        parsed = cls.parse_json(
-            text
-        )
+        parsed = cls.parse_json(text)
 
         if not validator(parsed):
-            raise ResponseFormatterError(
-                f"Invalid {response_name} format."
-            )
+            raise ResponseFormatterError(f"Invalid {response_name} format.")
 
         return parsed
 
-    # ========================================================
     # Safe Error Message
-    # ========================================================
 
     @staticmethod
-    def safe_error_message(
-        error: Exception,
-    ) -> str:
+    def safe_error_message(error: Exception) -> str:
         """
         Convert an exception into a safe application message.
         """
@@ -1138,12 +767,7 @@ class ResponseFormatter:
 
         return message
 
-    # ========================================================
     # Representation
-    # ========================================================
 
     def __repr__(self) -> str:
-        return (
-            "<ResponseFormatter "
-            "status='ready'>"
-        )
+        return ("<ResponseFormatter " "status='ready'>")

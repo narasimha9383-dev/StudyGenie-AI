@@ -5,46 +5,40 @@ A **RAG‑first, LLM‑assisted adaptive study assistant.** You upload your stud
 - **Retrieval‑first:** every question is embedded and matched against your uploaded material in a vector database before the LLM is involved.
 - **Adaptive answering:** depending on how well your material covers the question, the answer comes from one of three modes (see [How it works](#how-it-works)).
 - **Private by design:** one user can never retrieve another user's documents (fail‑closed isolation).
-- **Runs locally:** uses a local `llama.cpp` model by default — no paid cloud LLM required.
+- **Runs locally with Qwen:** uses `Qwen/Qwen3.5-0.8B` via pure-Python `transformers` by default — no external `llama.cpp` binary, Ollama daemon, or paid cloud LLM required.
 
 ---
 
 ## Quick start
 
-> **You start three things by hand — DB → backend → frontend.** The AI layer is *not* launched separately: the backend spawns the Python AI per request and auto‑starts llama.cpp.
+> **You start three things — DB -> Flask backend -> frontend.** The Python Flask backend runs the AI/RAG pipeline and local `Qwen/Qwen3.5-0.8B` model directly in-process.
 
 | # | Component | How to start | Port |
 |---|-----------|--------------|------|
 | 1 | **DB** — MongoDB *(start first)* | Runs as a Windows service; `net start MongoDB` if stopped | 27017 |
-| 2 | **Backend** — Express *(also starts llama.cpp + Python AI)* | `cd backend` → `npm run dev` | 5000 |
-| 3 | **Frontend** — React/Vite | `cd frontend` → `npm run dev` | 5173 |
+| 2 | **Backend** — Python Flask + In-process AI/RAG + Qwen | `cd backend` -> `.venv\Scripts\python.exe app.py` | 5000 |
+| 3 | **Frontend** — React/Vite | `cd frontend` -> `npm run dev` | 5173 |
 
 Use two terminals, then open **http://localhost:5173**:
 
 ```powershell
-# Terminal 1 — backend (auto-starts llama.cpp on :8080 and spawns the Python AI layer)
+# Terminal 1 — Flask backend + AI layer + Qwen
 cd C:\java\studygenie-ai\studygenie-ai\backend
-npm run dev
+.venv\Scripts\python.exe app.py
 
 # Terminal 2 — frontend
 cd C:\java\studygenie-ai\studygenie-ai\frontend
 npm run dev
 ```
 
-**Mental model — you start 3, the backend starts the rest:**
+**Mental model:**
 
 ```
-You start:       MongoDB  ->  Backend (npm run dev)  ->  Frontend (npm run dev)
-Backend starts:  llama.cpp (:8080)   +   Python AI layer (per request)
+You start:            MongoDB  ->  Flask Backend (python app.py)  ->  Frontend (npm run dev)
+Backend integrates:   Flask REST API  +  In-process Python RAG  +  Qwen/Qwen3.5-0.8B (transformers)
 ```
 
-> ⏳ The **first** backend launch downloads the local LLM model (a few hundred MB) before it prints `Local llama.cpp is ready` — one‑time, a few minutes. See [Running the app](#running-the-app) for the full walkthrough and [Troubleshooting](#troubleshooting) if a component is down.
-
-**Run the AI layer standalone** (optional — normally automatic; useful for testing):
-```powershell
-cd C:\java\studygenie-ai\studygenie-ai\backend
-.venv\Scripts\python.exe ai\main.py --user-id <userId> --pdf-id <pdfId> "What is Artificial Intelligence?"
-```
+> ⏳ On first run, `transformers` downloads `Qwen/Qwen3.5-0.8B` (`~1.65 GB`) into `HF_HOME` (e.g. `D:\hf_cache`) once.
 
 ---
 
@@ -52,76 +46,68 @@ cd C:\java\studygenie-ai\studygenie-ai\backend
 
 | Layer | Technology |
 |-------|-----------|
-| Frontend | React 19 + Vite, Material UI, Firebase auth |
-| Backend | Node.js + Express (CommonJS) |
-| Database | MongoDB (Mongoose) |
-| AI layer | Python 3.11, spawned per‑request by the backend |
+| Frontend | React 19 + Vite, Tailwind CSS, Firebase auth |
+| Backend | Python Flask REST API (in-process AI & PDF rendering via ReportLab) |
+| Database | MongoDB (PyMongo) |
+| AI layer | In-process Python 3.12 (`ai/` package) |
 | Vector store | ChromaDB (embedded, persistent) |
-| Embeddings | `sentence-transformers` — all‑MiniLM‑L6‑v2 (384‑dim) |
-| LLM | Local `llama.cpp` (Qwen GGUF) by default; OpenRouter as fallback |
+| Embeddings | `sentence-transformers` — all-MiniLM-L6-v2 (384-dim) |
+| LLM | `Qwen/Qwen3.5-0.8B` via Python `transformers` (or optional OpenAI-compatible HTTP endpoint) |
 
 ### Ports
 
 | Service | URL |
 |---------|-----|
 | Frontend (Vite) | http://localhost:5173 |
-| Backend (Express API) | http://localhost:5000 |
-| Local llama.cpp | http://127.0.0.1:8080 (auto‑started by the backend) |
+| Backend (Flask API) | http://localhost:5000 |
 | MongoDB | mongodb://localhost:27017 |
 
 ---
 
 ## Prerequisites
 
-- **Node.js** 18+ (for both backend and frontend)
-- **Python** 3.10+ (3.11 recommended) for the AI layer
+- **Python** 3.10+ (3.12 recommended) for the Flask backend, AI layer, and local Qwen inference
+- **Node.js** 18+ (for the React/Vite frontend only)
 - **MongoDB** running locally on port 27017 — **required**; the backend refuses to start without it
-- **llama.cpp** executable (only if you want local LLM generation — see [Configuration](#configuration))
 
 ---
 
-## One‑time setup
+## One-time setup
 
 > Skip any step whose dependencies are already installed.
 
-**1. Backend (Node):**
-```powershell
-cd backend
-npm install
-```
-
-**2. Python AI layer** (creates a virtual environment inside `backend/`):
+**1. Flask Backend + AI layer** (creates a virtual environment inside `backend/`):
 ```powershell
 cd backend
 python -m venv .venv
-.venv\Scripts\pip install -r ai\requirements.txt
+.venv\Scripts\pip install -r requirements.txt
 ```
 
-**3. Frontend (Node):**
+**2. Frontend (Node):**
 ```powershell
 cd frontend
 npm install
 ```
 
-**4. Environment files** — copy each example and fill in your own values:
+**3. Environment files** — copy each example and fill in your own values:
 ```powershell
 copy backend\.env.example backend\.env
 copy frontend\.env.example frontend\.env
 ```
 See [Configuration](#configuration) below for what each key does.
 
-**5. MongoDB** — install and start it (e.g. run the MongoDB service, or `mongod`). Confirm it is listening on `27017`.
+**4. MongoDB** — install and start it (e.g. run the MongoDB service, or `mongod`). Confirm it is listening on `27017`.
 
 ---
 
 ## Running the app
 
-You need **two terminals**. The backend automatically starts and manages `llama.cpp`, and spawns the Python AI layer per request — you do **not** start those manually.
+You need **two terminals**. The Flask backend loads the Python AI/RAG pipeline and local Qwen model directly in-process.
 
-**Terminal 1 — backend + AI layer:**
+**Terminal 1 — Flask backend + AI layer:**
 ```powershell
 cd backend
-npm run dev
+.venv\Scripts\python.exe app.py
 ```
 
 **Terminal 2 — frontend:**
@@ -134,21 +120,13 @@ Then open **http://localhost:5173** (Vite opens it automatically).
 
 ### What a healthy startup looks like
 
-The backend terminal prints, in order:
+The backend terminal prints:
 ```
-MongoDB connected ...
-Local llama.cpp is ready (ggml-org/Qwen3.5-0.8B-GGUF).
-Server running on port 5000
+MongoDB connected.
+Flask server running on port 5000
 ```
 
-> ⏳ **First run downloads the LLM model** (a few hundred MB) before llama.cpp reports `ready` — this can take several minutes the first time only. Until then, AI answers report a provider error; the rest of the app works normally.
-
-### `npm run dev` vs `npm start` (backend)
-
-- `npm run dev` — uses **nodemon** (auto‑restarts on file changes). Best for development.
-- `npm start` — plain `node server.js`.
-
-Press **Ctrl+C** in the backend terminal to stop; it also cleanly shuts down the llama.cpp process it started.
+Press **Ctrl+C** in the backend terminal to stop.
 
 ---
 
@@ -163,21 +141,19 @@ Secrets live in `.env` files that are **not** committed. Templates are provided 
 | `PORT` | Backend port (default 5000) |
 | `MONGO_URI` | MongoDB connection string |
 | `JWT_SECRET` | Secret for signing auth tokens — use a long random value |
-| `OPENROUTER_API_KEY` | Fallback cloud LLM key (used only if local LLM is disabled/unavailable) |
-| `OPENROUTER_MODEL` | Fallback model name |
-| `LOCAL_LLM_ENABLED` | `true` to use local llama.cpp (default); `false` to skip it and use OpenRouter |
-| `LOCAL_LLM_BASE_URL` | llama.cpp OpenAI‑compatible endpoint (default `http://127.0.0.1:8080/v1`) |
-| `LOCAL_LLM_MODEL` | Hugging Face repo / model served by llama.cpp |
+| `LLM_PROVIDER` | `qwen` (default) |
+| `LOCAL_LLM_ENABLED` | `true` to use local Qwen in-process |
+| `LOCAL_LLM_BASE_URL` | Leave empty for in-process `transformers` Qwen (or set an OpenAI-compatible Qwen `/v1` endpoint) |
+| `LOCAL_LLM_MODEL` | Model name (default `Qwen/Qwen3.5-0.8B`) |
+| `HF_HOME` | Hugging Face cache directory (e.g. `D:\hf_cache`) |
 | `CHROMA_PERSIST_DIRECTORY` | **Absolute** path to the vector store (avoids empty cwd‑relative stores) |
 | `CHROMA_COLLECTION_NAME` | Chroma collection name |
 | `VECTOR_TOP_K` | How many chunks to retrieve per query |
 | `VECTOR_SCORE_THRESHOLD` / `RAG_RELEVANCE_THRESHOLD` | Minimum similarity for a chunk to count as relevant |
 | `RAG_MAX_CONTEXT_CHUNKS` | Cap on chunks sent to the LLM |
-| `RAG_MAX_CONTEXT_CHARS` | Character budget for the assembled context (prevents overflowing the local model) |
+| `RAG_MAX_CONTEXT_CHARS` | Character budget for the assembled context |
 | `RAG_MIN_RELEVANT_CHUNKS` | Minimum relevant chunks required to treat coverage as sufficient |
 | `AI_LOG_LEVEL` | Python AI log verbosity (`DEBUG`/`INFO`/`WARNING`/`ERROR`) |
-
-> **Local LLM executable:** on Windows, if `LOCAL_LLM_EXECUTABLE` is not set the backend uses a default `llama.exe` path. To use a different build, set `LOCAL_LLM_EXECUTABLE` (and optionally `LOCAL_LLM_MODEL_PATH` for a local `.gguf`). See `backend/.env.example` for the full list.
 
 ### `frontend/.env`
 
@@ -217,19 +193,14 @@ User input (text / PDF / image)
 
 ```
 studygenie-ai/
-├─ backend/                 Node/Express API + Python AI layer
-│  ├─ server.js             App entry (port 5000; auto-starts llama.cpp)
-│  ├─ routes/               Express routes (auth, pdf, chat, quiz, notes, ...)
-│  ├─ controllers/          Route handlers
-│  ├─ services/             Node services (ragService.js, localLlamaManager.js, ...)
-│  ├─ models/               Mongoose models
-│  ├─ ai/                   Python AI layer
-│  │  ├─ main.py            CLI bridge invoked by Node
-│  │  ├─ generation/        rag_service.py, llm_service.py, query_input.py, ...
-│  │  ├─ retrieval/         vector_store.py, retrieval_service.py, reranker
-│  │  ├─ ingestion/         pdf_processor.py, chunking, embeddings
-│  │  └─ requirements.txt   Python dependencies
-│  ├─ tests/                Python + Node tests
+├─ backend/                 Python Flask API + In-process AI/RAG + Qwen
+│  ├─ app.py                Flask application entrypoint (port 5000)
+│  ├─ core/                 Config, PyMongo DB, JWT auth, error handling
+│  ├─ routes/               Flask blueprints (auth, pdf, chat, notes, quiz, flashcards, planner)
+│  ├─ services/             PDF ingestion, RAG bridge, materials, ReportLab PDF rendering
+│  ├─ ai/                   Python AI layer (RAGService, LLMService Qwen, ChromaDB)
+│  ├─ tests/                Python Flask & AI unit/integration tests
+│  ├─ requirements.txt      Python dependencies
 │  └─ .env.example          Backend config template
 ├─ frontend/                React + Vite app (port 5173)
 │  └─ .env.example          Frontend config template
@@ -240,17 +211,19 @@ studygenie-ai/
 
 ## Testing
 
-From the `backend/` directory:
+From `backend/`:
 
 ```powershell
-# Python AI tests (adaptive RAG, query input, local LLM client)
-.venv\Scripts\python.exe -m unittest tests.test_rag_evidence tests.test_query_input tests.test_llm_service_local
-
-# Node test (local llama.cpp lifecycle manager)
-node --test tests\localLlamaManager.test.js
+# All backend + Flask + AI tests
+.\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py" -v
 ```
 
-The RAG tests prove that retrieved context actually reaches the LLM request and that documents are isolated per user.
+From the repository root:
+
+```powershell
+# Deterministic PDF layout smoke test
+.\backend\.venv\Scripts\python.exe -m unittest tests.test_pdf_layout -v
+```
 
 ---
 
@@ -259,16 +232,14 @@ The RAG tests prove that retrieved context actually reaches the LLM request and 
 | Symptom | Cause / fix |
 |---------|-------------|
 | Backend exits with *"MongoDB is unavailable"* | MongoDB isn't running. Start it and confirm port 27017 is listening. |
-| Backend logs *"Local llama.cpp is not ready"* | The model is still downloading (first run) or the llama.cpp executable path is wrong. The app stays up; wait, or set `LOCAL_LLM_ENABLED=false` to use OpenRouter. |
-| AI answers say the provider is unavailable | llama.cpp isn't ready yet and no OpenRouter fallback is configured. Wait for `ready`, or configure the fallback. |
-| Frontend can't reach the API / CORS error | Check `VITE_API_URL` in `frontend/.env` and that the backend is on port 5000. |
-| Want a fast start without the local model | Set `LOCAL_LLM_ENABLED=false` in `backend/.env` (uses OpenRouter fallback). |
-| Chroma returns no results | Confirm `CHROMA_PERSIST_DIRECTORY` is an **absolute** path pointing at your populated store. |
+| `Qwen endpoint is not reachable` | Ensure Ollama is running (`ollama list`) and `ollama pull qwen3.5:4b` has been pulled. |
+| AI answers say the provider is unavailable | Check `LOCAL_LLM_MODEL` or `LOCAL_LLM_BASE_URL` in `backend/.env`. |
+| Frontend can't reach the API / CORS error | Check `VITE_API_URL` in `frontend/.env` and verify Flask is listening on port 5000. |
+| Chroma returns no results | Confirm `CHROMA_PERSIST_DIRECTORY` points to the populated `vector_db/chroma` store. |
 
 ---
 
 ## Security
 
 - **Never commit `.env` files.** Only the `.env.example` templates belong in version control.
-- If an API key (e.g. `OPENROUTER_API_KEY`) has ever been committed or shared, **rotate it immediately** in the provider dashboard and treat the old one as compromised.
 - The AI layer logs only counts and scores — never your question text or document contents — and never returns internal stack traces to the frontend.

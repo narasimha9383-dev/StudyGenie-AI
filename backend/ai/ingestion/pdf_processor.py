@@ -8,21 +8,16 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional,cast
 import pymupdf as fitz
 
-
 logger = logging.getLogger(__name__)
-
 
 class PDFProcessorError(Exception):
     """Base exception for PDF processing failures."""
 
-
 class InvalidPDFError(PDFProcessorError):
     """Raised when a supplied path is not a valid PDF file."""
 
-
 class PDFLoadError(PDFProcessorError):
     """Raised when a valid PDF cannot be opened or authenticated."""
-
 
 class PDFProcessor:
     """Process text, images, metadata, and basic layout information from PDFs."""

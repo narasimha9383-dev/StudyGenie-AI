@@ -270,19 +270,56 @@ class AdaptiveRagTests(unittest.TestCase):
         self.assertIn("connection-oriented transport protocol", data["answer"])
         self.assertIn("does not contain enough detail", data["answer"])
 
-    # ---- Insufficient context ------------------------------------------
-    def test_no_evidence_returns_safe_source_fallback(self):
+    # ---- Insufficient context & general knowledge fallback ---------------
+    def test_no_evidence_uses_general_tutor_fallback_for_general_query(self):
+        llm = RecordingLLM(response="Photosynthesis converts light energy into chemical energy.")
+        with patch.dict(os.environ, {"RAG_GENERAL_KNOWLEDGE_FALLBACK": "true"}, clear=False):
+            result = service([], llm).ask_question(
+                "What is photosynthesis?", user_id="user-1", pdf_id="pdf-1"
+            )
+        data = result["data"]
+        self.assertEqual(data["mode"], "general_tutor")
+        self.assertEqual(data["answer_source"], "GENERAL_TUTOR")
+        self.assertTrue(data["llm_used"])
+        self.assertFalse(data["rag_supported"])
+        self.assertFalse(data["rag_complete"])
+        self.assertFalse(data["is_from_pdf"])
+        self.assertEqual(data["sources"], [])
+        self.assertEqual(len(llm.calls), 1)
+        self.assertIn("general tutor mode", llm.last_system.lower())
+        self.assertIn("What is photosynthesis?", llm.last_prompt)
+
+    def test_no_evidence_refuses_when_fallback_disabled_or_pdf_scoped_or_unreliable(self):
         llm = RecordingLLM()
-        result = service([], llm).ask_question(
-            "What is photosynthesis?", user_id="user-1", pdf_id="pdf-1"
-        )
+        with patch.dict(os.environ, {"RAG_GENERAL_KNOWLEDGE_FALLBACK": "false"}, clear=False):
+            disabled_res = service([], llm).ask_question(
+                "What is photosynthesis?", user_id="user-1", pdf_id="pdf-1"
+            )
+        self.assertEqual(disabled_res["data"]["mode"], "insufficient_context")
+        self.assertFalse(disabled_res["data"]["llm_used"])
+        self.assertEqual(disabled_res["data"]["answer"], PromptService.MISSING_INFORMATION_RESPONSE)
+
+        with patch.dict(os.environ, {"RAG_GENERAL_KNOWLEDGE_FALLBACK": "true"}, clear=False):
+            pdf_scoped = service([], llm).ask_question(
+                "According to this PDF, what is photosynthesis?", user_id="user-1", pdf_id="pdf-1"
+            )
+            unreliable = service([], llm).ask_question(
+                "What is Apple stock price today?", user_id="user-1", pdf_id="pdf-1"
+            )
+        self.assertEqual(pdf_scoped["data"]["mode"], "insufficient_context")
+        self.assertEqual(unreliable["data"]["mode"], "insufficient_context")
+        self.assertEqual(len(llm.calls), 0)
+
+    def test_general_tutor_abstention_maps_to_insufficient_context(self):
+        llm = RecordingLLM(response=PromptService.MISSING_INFORMATION_RESPONSE)
+        with patch.dict(os.environ, {"RAG_GENERAL_KNOWLEDGE_FALLBACK": "true"}, clear=False):
+            result = service([], llm).ask_question(
+                "What was on my private exam?", user_id="user-1", pdf_id="pdf-1"
+            )
         data = result["data"]
         self.assertEqual(data["mode"], "insufficient_context")
         self.assertFalse(data["llm_used"])
         self.assertFalse(data["rag_supported"])
-        self.assertTrue(data["is_from_pdf"])
-        self.assertEqual(data["sources"], [])
-        self.assertEqual(len(llm.calls), 0)
         self.assertEqual(data["answer"], PromptService.MISSING_INFORMATION_RESPONSE)
 
     # ---- Isolation (fail-closed) ---------------------------------------
@@ -344,8 +381,8 @@ class AdaptiveRagTests(unittest.TestCase):
         self.assertLessEqual(total, 300 + 2)
         self.assertLess(len(truncated), len(blocks))
 
-    # ---- Local llama.cpp request actually carries context + system -----
-    def test_rag_only_uses_local_llama_cpp_with_system_message(self):
+    # ---- Local Qwen request actually carries context + system -----
+    def test_rag_only_uses_local_qwen_with_system_message(self):
         client = LocalClient()
         with patch.dict(os.environ, {"LOCAL_LLM_ENABLED": "true"}, clear=False):
             llm = LLMService(client=client)
@@ -604,6 +641,51 @@ class PartialBandTests(unittest.TestCase):
         )
         self.assertEqual(level, "partial")
         self.assertLess(score, svc.relevance_threshold)
+
+
+class OverviewQueryTests(unittest.TestCase):
+    """Whole-document starter prompts must ground on representative PDF chunks
+    even when cross-encoder scores are low, without weakening strict refusal
+    for entity-specific missing queries."""
+
+    def test_overview_prompt_grounds_on_pdf_chunks(self):
+        chunks = [
+            {
+                "content": "Deep learning uses multi-layer neural networks to learn representations.",
+                "score": 0.28,
+                "metadata": {"pdf_id": "pdf-1", "chunk_id": "c1", "page_number": 1, "chunk_index": 0},
+            },
+            {
+                "content": "Backpropagation computes gradients to update neural network weights.",
+                "score": 0.25,
+                "metadata": {"pdf_id": "pdf-1", "chunk_id": "c2", "page_number": 5, "chunk_index": 1},
+            },
+        ]
+        llm = RecordingLLM("Deep learning uses neural networks and backpropagation to update weights.")
+        with patch.dict(os.environ, {"RAG_WARMUP_ON_INIT": "false", "RAG_RELEVANCE_THRESHOLD": "0.35"}, clear=False):
+            svc = RAGService(
+                retrieval_service=FakeRetrieval(chunks),
+                hybrid_search=FakeRanker(),
+                reranker_service=ScoreSettingReranker(-6.0),
+                llm_service=llm,
+            )
+        result = svc.ask_question(
+            "Summarize the most important concepts in this PDF",
+            user_id="user-1",
+            pdf_id="pdf-1",
+        )
+        data = result["data"]
+        self.assertEqual(data["mode"], "rag")
+        self.assertTrue(data["rag_supported"])
+        self.assertTrue(data["is_from_pdf"])
+        self.assertTrue(data["sources"])
+
+    def test_specific_missing_topic_does_not_trigger_overview_fallback(self):
+        self.assertFalse(RAGService._is_overview_query("Summarize the TCP Westwood algorithm"))
+        self.assertFalse(RAGService._is_overview_query("What is quantum entanglement in cryptography?"))
+        self.assertTrue(RAGService._is_overview_query("Summarize the most important concepts in this PDF"))
+        self.assertTrue(RAGService._is_overview_query("List the key topics covered in this material"))
+        self.assertTrue(RAGService._is_overview_query("Give me key definitions and examples from this PDF"))
 
 
 if __name__ == "__main__":

@@ -31,31 +31,43 @@ class FakeClient:
 class LocalLLMServiceTests(unittest.TestCase):
     def local_env(self):
         return patch.dict(os.environ, {
+            "LLM_PROVIDER": "qwen",
             "LOCAL_LLM_ENABLED": "true",
-            "LOCAL_LLM_BASE_URL": "http://127.0.0.1:8080/v1",
-            "LOCAL_LLM_MODEL": "ggml-org/Qwen3.5-0.8B-GGUF",
+            "LOCAL_LLM_BASE_URL": "http://127.0.0.1:11434/v1",
+            "LOCAL_LLM_MODEL": "Qwen/Qwen3.5-0.8B",
             "LOCAL_LLM_MAX_TOKENS": "1000",
             "LOCAL_LLM_TEMPERATURE": "0.2",
             "LOCAL_LLM_TIMEOUT": "1",
-            "OPENROUTER_API_KEY": "",
         }, clear=False)
 
     def test_local_success_and_request_shape(self):
         client = FakeClient({"choices": [{"message": {"content": "local answer"}}]})
         with self.local_env():
             service = LLMService(client=client)
-            self.assertEqual(service.provider_name, "llama.cpp")
+            self.assertEqual(service.provider_name, "Qwen")
             self.assertEqual(service.generate("Explain TCP"), "local answer")
         request = client.calls[0]
-        self.assertEqual(request["url"], "http://127.0.0.1:8080/v1/chat/completions")
-        self.assertEqual(request["json"]["model"], "ggml-org/Qwen3.5-0.8B-GGUF")
+        self.assertEqual(request["url"], "http://127.0.0.1:11434/v1/chat/completions")
+        self.assertEqual(request["json"]["model"], "Qwen/Qwen3.5-0.8B")
         self.assertEqual(request["json"]["max_tokens"], 1000)
         self.assertEqual(request["json"]["temperature"], 0.2)
-        # The resolved per-request read budget is handed to the transport rather than
-        # left to its default. (Which env var supplied it is covered by the tiered
-        # timeout test; here we only prove it is threaded through.)
+        self.assertEqual(request["json"]["repeat_penalty"], 1.15)
         self.assertEqual(request["timeout"], service.request_timeout)
         self.assertNotIn("Authorization", request["headers"])
+
+    def test_in_process_transformers_qwen_without_base_url(self):
+        with patch.dict(os.environ, {
+            "LLM_PROVIDER": "qwen",
+            "LOCAL_LLM_BASE_URL": "",
+            "LOCAL_LLM_MODEL": "Qwen/Qwen3.5-0.8B",
+        }, clear=False):
+            service = LLMService()
+            self.assertEqual(service.provider_name, "Qwen")
+            self.assertFalse(service.provider.use_http)
+            self.assertTrue(service.health_check())
+            with patch.object(service.provider, "_generate_in_process", return_value="Qwen answer") as mock_gen:
+                self.assertEqual(service.generate("Explain TCP", system="Use PDF."), "Qwen answer")
+            mock_gen.assert_called_once()
 
     def test_malformed_response_is_rejected(self):
         client = FakeClient({"choices": []})

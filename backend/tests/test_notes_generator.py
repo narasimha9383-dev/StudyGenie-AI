@@ -106,14 +106,14 @@ class NotesGeneratorTests(unittest.TestCase):
     def test_slow_generation_timeout_degrades_gracefully(self):
         # A read timeout must NOT crash: it becomes a clean error result carrying the
         # real, PII-safe reason (distinct from an unreachable server).
-        error = LLMGenerationError("llama.cpp request took too long (exceeded 240s).")
+        error = LLMGenerationError("Qwen request took too long (exceeded 240s).")
         error.timeout = True
         result = make_generator(RecordingLLM([error])).generate("content")
         self.assertFalse(result["success"])
         self.assertIn("took too long", result["error"])
 
     def test_unavailable_model_degrades_gracefully(self):
-        error = LLMGenerationError("llama.cpp is not reachable at 127.0.0.1:8080 (refused).")
+        error = LLMGenerationError("Qwen endpoint is not reachable at 127.0.0.1:11434 (refused).")
         error.unavailable = True
         result = make_generator(RecordingLLM([error])).generate("content")
         self.assertFalse(result["success"])

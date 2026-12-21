@@ -29,9 +29,9 @@ class VisionLLM:
 
 
 class BlindLLM:
-    """A text-only model that rejects images (e.g. small local llama.cpp)."""
+    """A text-only model that rejects images (e.g. small local Qwen)."""
 
-    provider = "llama.cpp"
+    provider = "Qwen"
 
     def generate(self, prompt, images=None, temperature=None, **kwargs):
         raise LLMGenerationError("this model does not support image input")

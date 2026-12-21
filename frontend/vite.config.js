@@ -7,4 +7,16 @@ export default defineConfig({
     port: 5173,
     open: true,
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          react: ["react", "react-dom", "react-router-dom"],
+          firebase: ["firebase/app", "firebase/auth"],
+          icons: ["lucide-react"],
+          http: ["axios"],
+        },
+      },
+    },
+  },
 });

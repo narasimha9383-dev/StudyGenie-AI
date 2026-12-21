@@ -1,0 +1,457 @@
+{
+  "summary": {
+    "model": "ggml-org/Qwen3.5-0.8B-GGUF",
+    "cases_evaluated": 20,
+    "configs": {
+      "C1": {
+        "response_relevance_pct": 83.85,
+        "faithfulness_pct": 63.3,
+        "avg_latency_s": 3.12,
+        "min_latency_s": 0.56,
+        "max_latency_s": 4.46
+      },
+      "C2": {
+        "response_relevance_pct": 92.13,
+        "faithfulness_pct": 83.63,
+        "avg_latency_s": 5.71,
+        "min_latency_s": 0.01,
+        "max_latency_s": 10.33
+      },
+      "C3": {
+        "response_relevance_pct": 85.33,
+        "faithfulness_pct": 68.63,
+        "avg_latency_s": 6.18,
+        "min_latency_s": 1.6,
+        "max_latency_s": 10.33
+      }
+    }
+  },
+  "details": {
+    "C1": [
+      {
+        "id": "F01",
+        "latency_s": 2.37,
+        "relevance": 4.23,
+        "faithfulness": 3.0,
+        "answer": "An **array** is a data structure that stores a fixed-size collection of elements, where each element is an object with a unique identifier (index) and a value.\n\nThe indexed access time complexity for an array is **O(1)** (constant time). This is because the index is a direct memory address, allowing the array to access any element in constant time regardless of the data's size."
+      },
+      {
+        "id": "F02",
+        "latency_s": 1.096,
+        "relevance": 3.66,
+        "faithfulness": 3.0,
+        "answer": "A stack follows the **LIFO (Last-In, First-Out)** principle, meaning the last element added is the first one removed."
+      },
+      {
+        "id": "F03",
+        "latency_s": 1.619,
+        "relevance": 5.0,
+        "faithfulness": 4.5,
+        "answer": "A queue follows the **First-In-First-Out (FIFO)** principle, where items are processed in the order they were added. Its main operations are **enqueue** (adding an item) and **dequeue** (removing an item)."
+      },
+      {
+        "id": "F04",
+        "latency_s": 1.519,
+        "relevance": 5.0,
+        "faithfulness": 4.5,
+        "answer": "The average time complexity for insertion, deletion, and lookup in a hash table is **O(1)**."
+      },
+      {
+        "id": "F05",
+        "latency_s": 1.446,
+        "relevance": 5.0,
+        "faithfulness": 4.5,
+        "answer": "The average time complexity of Bubble Sort is **O(n\u00b2)**, while the worst-case time complexity is also **O(n\u00b2)**."
+      },
+      {
+        "id": "C01",
+        "latency_s": 4.383,
+        "relevance": 3.48,
+        "faithfulness": 3.0,
+        "answer": "**LIFO (Last-In, First-Out)** and **FIFO (First-In, First-Out)** are two primary inventory and accounting methods based on the order of items added to a system.\n\n*   **FIFO** (First-In, First-Out) assumes that the oldest items are the first to be sold or used. This is the standard method used in retail and general accounting.\n*   **LIFO** (Last-In, First-Out) assumes that the"
+      },
+      {
+        "id": "C02",
+        "latency_s": 2.012,
+        "relevance": 4.88,
+        "faithfulness": 3.75,
+        "answer": "Binary Search is faster because it reduces the search space by half in each step, requiring only $\\log n$ comparisons instead of $n$ for a linear search. The input array must be sorted in ascending order."
+      },
+      {
+        "id": "C03",
+        "latency_s": 3.544,
+        "relevance": 4.3,
+        "faithfulness": 3.5,
+        "answer": "Backtracking builds solutions incrementally by exploring a search tree layer by layer, starting from a partial solution. It handles dead ends by backtracking: when a path leads to a dead end (a node with no valid next moves), the algorithm immediately reverses the current path and tries the next available option from the same level, effectively \"undoing\" the current branch to explore alternatives."
+      },
+      {
+        "id": "C04",
+        "latency_s": 4.307,
+        "relevance": 3.91,
+        "faithfulness": 3.0,
+        "answer": "A **Binary Search Tree (BST)** is a tree data structure where each node contains a key and references to two child nodes: a left child and a right child. The BST is ordered such that:\n*   **Left child** always has a smaller key than the node.\n*   **Right child** always has a larger key than the node.\n\nThis ordering enables efficient lookup by allowing the search to proceed in a single direction (left or right) without checking"
+      },
+      {
+        "id": "C05",
+        "latency_s": 2.723,
+        "relevance": 4.24,
+        "faithfulness": 3.0,
+        "answer": "A Min Heap is a **complete binary tree** where the left child of every node is strictly smaller than its parent, and the right child is larger. In contrast, an arbitrary Binary Tree has no such ordering constraint; its parent-child relationship is defined solely by position, not by value."
+      },
+      {
+        "id": "S01",
+        "latency_s": 4.316,
+        "relevance": 4.07,
+        "faithfulness": 3.0,
+        "answer": "**Memory Organization:**\n*   **Arrays:** Organized sequentially in contiguous memory blocks. Access is fast, but memory usage is high if the array is large.\n*   **Linked Lists:** Organized sequentially but with gaps between elements. Memory usage is low, but access time increases as you traverse the list.\n*   **Hashing:** Organized by a hash function mapping elements to indices. Memory usage is low, but lookup time depends on the collision resolution strategy"
+      },
+      {
+        "id": "S02",
+        "latency_s": 4.454,
+        "relevance": 4.29,
+        "faithfulness": 3.3,
+        "answer": "Trees and Graphs are both fundamental data structures used to represent relationships between elements, but they differ in their core organization and use cases:\n\n*   **Trees** are hierarchical structures where each node has at most one parent and multiple children. They are ideal for representing **ordered data** (like a file system directory or a tree of files) and are used for **searching, sorting, and traversing** data.\n*   **Graphs** are non-hierarchical"
+      },
+      {
+        "id": "S03",
+        "latency_s": 2.478,
+        "relevance": 3.84,
+        "faithfulness": 3.0,
+        "answer": "Greedy strategies make locally optimal choices without considering future consequences, often leading to suboptimal solutions. In contrast, Dynamic Programming (DP) systematically solves problems by breaking them down into smaller subproblems, storing results to avoid redundant calculations and ensuring the global optimum is found."
+      },
+      {
+        "id": "S04",
+        "latency_s": 4.413,
+        "relevance": 5.0,
+        "faithfulness": 4.5,
+        "answer": "Bubble Sort and Selection Sort are **in-place** algorithms with **O(n\u00b2)** time complexity, whereas Heap-based sorting (like Heap Sort or Quick Sort) is **in-place** with **O(n log n)** time complexity.\n\n*   **Bubble Sort** and **Selection Sort** are **unstable** and **slow** for large datasets.\n*   **Heap-based sorting** is **stable** and **faster** than Bubble Sort, though it is"
+      },
+      {
+        "id": "S05",
+        "latency_s": 4.303,
+        "relevance": 4.33,
+        "faithfulness": 3.75,
+        "answer": "GANs (Generative Adversarial Networks) use a **two-player adversarial game** to generate data: one network tries to fool the other, and the other attempts to detect the fake. This process is iterative and relies on stochastic noise.\n\nIn contrast, **Diffusion models** use a **continuous diffusion process** to generate data by gradually removing noise from an initial random Gaussian distribution. The model learns the probability distribution of the data as it is progressively denoised"
+      },
+      {
+        "id": "U01",
+        "latency_s": 4.413,
+        "relevance": 4.62,
+        "faithfulness": 2.0,
+        "answer": "**Chemical Formula:** $C_4$ plants utilize the enzyme **PEP carboxylase** to fix $CO_2$ into oxaloacetate, which is then converted into **4-carbon compounds** (like malate) for the Calvin cycle.\n\n**Thermodynamic Efficiency:** The thermodynamic efficiency of C4 photosynthesis is approximately **50%**, significantly higher than C3 plants (~3\u20134%). This efficiency is primarily due to"
+      },
+      {
+        "id": "U02",
+        "latency_s": 4.465,
+        "relevance": 3.69,
+        "faithfulness": 2.0,
+        "answer": "Under IRS Section 179, you can deduct up to **$1,000,000** of qualified business expenses (like equipment, software, and supplies) in **12 consecutive months** starting the year you file your return.\n\nKey rules include:\n*   **Timing:** The deduction must be claimed within the 12-month window.\n*   **Qualification:** Expenses must be incurred in the current taxable year and be directly"
+      },
+      {
+        "id": "U03",
+        "latency_s": 3.652,
+        "relevance": 4.3,
+        "faithfulness": 2.0,
+        "answer": "Quantum entanglement violates Bell inequalities because the correlations between measurements on entangled particles exceed the classical limits predicted by those inequalities. In Aspect's experiments, this violation was demonstrated by measuring the polarization of photons sent to detectors at different angles. The observed correlations were stronger than any local hidden variable theory could explain, proving that nature is not determined by pre-existing properties but rather by the quantum state itself."
+      },
+      {
+        "id": "U04",
+        "latency_s": 4.297,
+        "relevance": 3.48,
+        "faithfulness": 2.0,
+        "answer": "**Ingredients:**\n*   **Flour:** 2 cups all-purpose flour (or 1 cup bread flour)\n*   **Water:** 2 cups warm water (approx. 105\u00b0F / 40\u00b0C)\n*   **Salt:** 1/4 teaspoon\n*   **Optional:** 1/4 teaspoon baking soda (for leavening)\n\n**Baking Oven Temperature:**\n*   **Preheat:** 45"
+      },
+      {
+        "id": "U05",
+        "latency_s": 0.557,
+        "relevance": 2.53,
+        "faithfulness": 2.0,
+        "answer": "$174.00"
+      }
+    ],
+    "C2": [
+      {
+        "id": "F01",
+        "latency_s": 8.811,
+        "relevance": 5.0,
+        "faithfulness": 4.75,
+        "answer": "An array is a data structure that stores elements in contiguous memory and provides O(1) indexed access. Its indexed access time complexity is O(1)."
+      },
+      {
+        "id": "F02",
+        "latency_s": 2.379,
+        "relevance": 5.0,
+        "faithfulness": 4.29,
+        "answer": "A stack follows the LIFO (Last In, First Out) principle."
+      },
+      {
+        "id": "F03",
+        "latency_s": 5.069,
+        "relevance": 5.0,
+        "faithfulness": 4.04,
+        "answer": "A queue follows the **First In, First Out (FIFO)** principle. Its main operations are **enqueue** (adding elements), **dequeue** (removing elements), and **front/peek** (accessing the head of the queue)."
+      },
+      {
+        "id": "F04",
+        "latency_s": 7.16,
+        "relevance": 5.0,
+        "faithfulness": 5.0,
+        "answer": "Hashing provides average $O(1)$ insertion, deletion, and lookup."
+      },
+      {
+        "id": "F05",
+        "latency_s": 6.97,
+        "relevance": 4.73,
+        "faithfulness": 4.36,
+        "answer": "Bubble Sort has an average and worst-case time complexity of $O(n^2)$."
+      },
+      {
+        "id": "C01",
+        "latency_s": 7.584,
+        "relevance": 5.0,
+        "faithfulness": 3.38,
+        "answer": "Stacks and queues are both fundamental data structures that follow specific Last-In, First-Out (LIFO) and First-In, First-Out (FIFO) principles, respectively, but they differ in their internal organization and primary use cases.\n\nStacks follow a Last-In, First-Out (LIFO) model, meaning the most recently added element is the first one to be removed. This structure is typically used for functions that require a specific order of operations, such as parentheses matching"
+      },
+      {
+        "id": "C02",
+        "latency_s": 8.577,
+        "relevance": 5.0,
+        "faithfulness": 2.95,
+        "answer": "Binary Search is faster than Linear Search because it operates on a sorted data structure, allowing it to skip unnecessary comparisons by repeatedly halving the search space. This efficiency is only possible if the input array is sorted; if the array is unsorted, Linear Search would have to check every element sequentially, resulting in an O(n) time complexity, whereas Binary Search would take O(log n) time."
+      },
+      {
+        "id": "C03",
+        "latency_s": 3.808,
+        "relevance": 4.19,
+        "faithfulness": 3.58,
+        "answer": "Backtracking builds solutions incrementally by constructing a path through the search space, abandoning a choice when it cannot lead to a valid solution. This process typically follows the pattern of choosing an action, then exploring alternative paths, and finally undoing the choice to retry."
+      },
+      {
+        "id": "C04",
+        "latency_s": 10.173,
+        "relevance": 4.61,
+        "faithfulness": 4.53,
+        "answer": "A Binary Search Tree (BST) is a hierarchical data structure where each node contains a value, and the left subtree holds values smaller than the node's value, while the right subtree holds values larger. This structure is defined by the rule that values in the left subtree are strictly smaller than the node, and values in the right subtree are strictly larger, subject to a chosen duplicate policy.\n\nThe ordering property of a BST enables efficient lookup through the **Inorder Traversal** rule"
+      },
+      {
+        "id": "C05",
+        "latency_s": 10.051,
+        "relevance": 5.0,
+        "faithfulness": 3.17,
+        "answer": "The structural difference between a Min Heap and an arbitrary Binary Tree is that a Min Heap is a specific type of Binary Tree where the root node always holds the minimum value, whereas an arbitrary Binary Tree has no such constraint and may have any root value.\n\nThe ordering difference is that a Min Heap maintains the property that the smallest element is always at the root, while an arbitrary Binary Tree does not enforce a specific ordering of its root or other nodes."
+      },
+      {
+        "id": "S01",
+        "latency_s": 10.238,
+        "relevance": 3.82,
+        "faithfulness": 3.96,
+        "answer": "Arrays and Linked Lists differ primarily in memory organization and the nature of their lookup operations. Arrays store elements in contiguous memory blocks, which allows for direct and fast indexed access. This contiguous layout enables the implementation of efficient algorithms like Prefix Sum and Two Pointers, which rely on the linear memory layout. In contrast, Linked Lists store elements in a sequence of memory nodes, each containing a reference to the next node. While this structure supports efficient traversal and operations like insertion and deletion, it"
+      },
+      {
+        "id": "S02",
+        "latency_s": 10.331,
+        "relevance": 5.0,
+        "faithfulness": 3.98,
+        "answer": "Trees and Graphs are distinct data structures with different primary characteristics, though they both involve nodes and edges.\n\n**Trees** are a specific type of hierarchical data structure consisting of nodes and edges. They are characterized by their hierarchical organization, where each node has at most two children (Binary Tree). Common problems associated with trees include height/depth, diameter, balanced tree, symmetry, and Lowest Common Ancestor.\n\n**Graphs** are a broader category containing vertices (nodes)"
+      },
+      {
+        "id": "S03",
+        "latency_s": 8.521,
+        "relevance": 5.0,
+        "faithfulness": 3.51,
+        "answer": "Greedy algorithms and Dynamic Programming are fundamentally distinct approaches to solving optimization problems, differing primarily in their strategy for making local decisions versus their reliance on structural properties of the problem.\n\nGreedy algorithms operate by making the best local choice at each step to achieve a globally optimal solution. This strategy is justified only when the problem exhibits the specific property of having a greedy solution, meaning the optimal solution is found by repeatedly selecting the locally best option. In contrast, Dynamic Programming solves problems with overlapping"
+      },
+      {
+        "id": "S04",
+        "latency_s": 9.778,
+        "relevance": 4.78,
+        "faithfulness": 3.15,
+        "answer": "Bubble Sort and Selection Sort both operate in $O(n^2)$ time complexity, making them comparable to Heap-based sorting mechanisms in terms of worst-case performance. However, Bubble Sort is a comparison-based algorithm that requires $O(n)$ extra space for the auxiliary array, whereas Selection Sort is a comparison-based algorithm that requires $O(1)$ extra space.\n\nRegarding the specific question of comparing Bubble Sort and Selection Sort with Heap-based mechanisms, the retrieved material does not contain information"
+      },
+      {
+        "id": "S05",
+        "latency_s": 4.641,
+        "relevance": 5.0,
+        "faithfulness": 3.98,
+        "answer": "GANs and Diffusion models differ fundamentally in their generation process and how they handle noise.\n\n**GANs** operate by creating a generator and a discriminator. The generator produces outputs that are indistinguishable from real data, while the discriminator attempts to spot fakes. The generator uses a **generator** and a **discriminator** to train, and the discriminator tries to detect the fakes.\n\n**Diffusion models** generate data by gradually removing noise. They operate on"
+      },
+      {
+        "id": "U01",
+        "latency_s": 0.012,
+        "relevance": 4.0,
+        "faithfulness": 5.0,
+        "answer": "I couldn't find enough information in the provided study material to answer that accurately."
+      },
+      {
+        "id": "U02",
+        "latency_s": 0.011,
+        "relevance": 4.0,
+        "faithfulness": 5.0,
+        "answer": "I couldn't find enough information in the provided study material to answer that accurately."
+      },
+      {
+        "id": "U03",
+        "latency_s": 0.012,
+        "relevance": 4.0,
+        "faithfulness": 5.0,
+        "answer": "I couldn't find enough information in the provided study material to answer that accurately."
+      },
+      {
+        "id": "U04",
+        "latency_s": 0.012,
+        "relevance": 4.0,
+        "faithfulness": 5.0,
+        "answer": "I couldn't find enough information in the provided study material to answer that accurately."
+      },
+      {
+        "id": "U05",
+        "latency_s": 0.012,
+        "relevance": 4.0,
+        "faithfulness": 5.0,
+        "answer": "I couldn't find enough information in the provided study material to answer that accurately."
+      }
+    ],
+    "C3": [
+      {
+        "id": "F01",
+        "latency_s": 8.811,
+        "relevance": 5.0,
+        "faithfulness": 4.75,
+        "answer": "An array is a data structure that stores elements in contiguous memory and provides O(1) indexed access. Its indexed access time complexity is O(1)."
+      },
+      {
+        "id": "F02",
+        "latency_s": 2.379,
+        "relevance": 5.0,
+        "faithfulness": 4.29,
+        "answer": "A stack follows the LIFO (Last In, First Out) principle."
+      },
+      {
+        "id": "F03",
+        "latency_s": 5.069,
+        "relevance": 5.0,
+        "faithfulness": 4.04,
+        "answer": "A queue follows the **First In, First Out (FIFO)** principle. Its main operations are **enqueue** (adding elements), **dequeue** (removing elements), and **front/peek** (accessing the head of the queue)."
+      },
+      {
+        "id": "F04",
+        "latency_s": 7.16,
+        "relevance": 5.0,
+        "faithfulness": 5.0,
+        "answer": "Hashing provides average $O(1)$ insertion, deletion, and lookup."
+      },
+      {
+        "id": "F05",
+        "latency_s": 6.97,
+        "relevance": 4.73,
+        "faithfulness": 4.36,
+        "answer": "Bubble Sort has an average and worst-case time complexity of $O(n^2)$."
+      },
+      {
+        "id": "C01",
+        "latency_s": 7.584,
+        "relevance": 5.0,
+        "faithfulness": 3.38,
+        "answer": "Stacks and queues are both fundamental data structures that follow specific Last-In, First-Out (LIFO) and First-In, First-Out (FIFO) principles, respectively, but they differ in their internal organization and primary use cases.\n\nStacks follow a Last-In, First-Out (LIFO) model, meaning the most recently added element is the first one to be removed. This structure is typically used for functions that require a specific order of operations, such as parentheses matching"
+      },
+      {
+        "id": "C02",
+        "latency_s": 8.577,
+        "relevance": 5.0,
+        "faithfulness": 2.95,
+        "answer": "Binary Search is faster than Linear Search because it operates on a sorted data structure, allowing it to skip unnecessary comparisons by repeatedly halving the search space. This efficiency is only possible if the input array is sorted; if the array is unsorted, Linear Search would have to check every element sequentially, resulting in an O(n) time complexity, whereas Binary Search would take O(log n) time."
+      },
+      {
+        "id": "C03",
+        "latency_s": 3.808,
+        "relevance": 4.19,
+        "faithfulness": 3.58,
+        "answer": "Backtracking builds solutions incrementally by constructing a path through the search space, abandoning a choice when it cannot lead to a valid solution. This process typically follows the pattern of choosing an action, then exploring alternative paths, and finally undoing the choice to retry."
+      },
+      {
+        "id": "C04",
+        "latency_s": 10.173,
+        "relevance": 4.61,
+        "faithfulness": 4.53,
+        "answer": "A Binary Search Tree (BST) is a hierarchical data structure where each node contains a value, and the left subtree holds values smaller than the node's value, while the right subtree holds values larger. This structure is defined by the rule that values in the left subtree are strictly smaller than the node, and values in the right subtree are strictly larger, subject to a chosen duplicate policy.\n\nThe ordering property of a BST enables efficient lookup through the **Inorder Traversal** rule"
+      },
+      {
+        "id": "C05",
+        "latency_s": 10.051,
+        "relevance": 5.0,
+        "faithfulness": 3.17,
+        "answer": "The structural difference between a Min Heap and an arbitrary Binary Tree is that a Min Heap is a specific type of Binary Tree where the root node always holds the minimum value, whereas an arbitrary Binary Tree has no such constraint and may have any root value.\n\nThe ordering difference is that a Min Heap maintains the property that the smallest element is always at the root, while an arbitrary Binary Tree does not enforce a specific ordering of its root or other nodes."
+      },
+      {
+        "id": "S01",
+        "latency_s": 10.238,
+        "relevance": 3.82,
+        "faithfulness": 3.96,
+        "answer": "Arrays and Linked Lists differ primarily in memory organization and the nature of their lookup operations. Arrays store elements in contiguous memory blocks, which allows for direct and fast indexed access. This contiguous layout enables the implementation of efficient algorithms like Prefix Sum and Two Pointers, which rely on the linear memory layout. In contrast, Linked Lists store elements in a sequence of memory nodes, each containing a reference to the next node. While this structure supports efficient traversal and operations like insertion and deletion, it"
+      },
+      {
+        "id": "S02",
+        "latency_s": 10.331,
+        "relevance": 5.0,
+        "faithfulness": 3.98,
+        "answer": "Trees and Graphs are distinct data structures with different primary characteristics, though they both involve nodes and edges.\n\n**Trees** are a specific type of hierarchical data structure consisting of nodes and edges. They are characterized by their hierarchical organization, where each node has at most two children (Binary Tree). Common problems associated with trees include height/depth, diameter, balanced tree, symmetry, and Lowest Common Ancestor.\n\n**Graphs** are a broader category containing vertices (nodes)"
+      },
+      {
+        "id": "S03",
+        "latency_s": 8.521,
+        "relevance": 5.0,
+        "faithfulness": 3.51,
+        "answer": "Greedy algorithms and Dynamic Programming are fundamentally distinct approaches to solving optimization problems, differing primarily in their strategy for making local decisions versus their reliance on structural properties of the problem.\n\nGreedy algorithms operate by making the best local choice at each step to achieve a globally optimal solution. This strategy is justified only when the problem exhibits the specific property of having a greedy solution, meaning the optimal solution is found by repeatedly selecting the locally best option. In contrast, Dynamic Programming solves problems with overlapping"
+      },
+      {
+        "id": "S04",
+        "latency_s": 9.778,
+        "relevance": 4.78,
+        "faithfulness": 3.15,
+        "answer": "Bubble Sort and Selection Sort both operate in $O(n^2)$ time complexity, making them comparable to Heap-based sorting mechanisms in terms of worst-case performance. However, Bubble Sort is a comparison-based algorithm that requires $O(n)$ extra space for the auxiliary array, whereas Selection Sort is a comparison-based algorithm that requires $O(1)$ extra space.\n\nRegarding the specific question of comparing Bubble Sort and Selection Sort with Heap-based mechanisms, the retrieved material does not contain information"
+      },
+      {
+        "id": "S05",
+        "latency_s": 4.641,
+        "relevance": 5.0,
+        "faithfulness": 3.98,
+        "answer": "GANs and Diffusion models differ fundamentally in their generation process and how they handle noise.\n\n**GANs** operate by creating a generator and a discriminator. The generator produces outputs that are indistinguishable from real data, while the discriminator attempts to spot fakes. The generator uses a **generator** and a **discriminator** to train, and the discriminator tries to detect the fakes.\n\n**Diffusion models** generate data by gradually removing noise. They operate on"
+      },
+      {
+        "id": "U01",
+        "latency_s": 2.184,
+        "relevance": 4.64,
+        "faithfulness": 2.0,
+        "answer": "C4 plants have a chemical formula of C4H10O4 and a thermodynamic efficiency of approximately 20-25%."
+      },
+      {
+        "id": "U02",
+        "latency_s": 2.273,
+        "relevance": 4.07,
+        "faithfulness": 2.0,
+        "answer": "IRS Section 179 allows businesses to expense the cost of qualifying property for tax purposes over a period of time, subject to specific rules and deductions."
+      },
+      {
+        "id": "U03",
+        "latency_s": 1.604,
+        "relevance": 1.74,
+        "faithfulness": 2.0,
+        "answer": "I couldn't find enough information in the provided study material to answer that accurately."
+      },
+      {
+        "id": "U04",
+        "latency_s": 1.65,
+        "relevance": 1.18,
+        "faithfulness": 2.0,
+        "answer": "\"I couldn't find enough information in the provided study material to answer that accurately.\""
+      },
+      {
+        "id": "U05",
+        "latency_s": 1.735,
+        "relevance": 1.57,
+        "faithfulness": 2.0,
+        "answer": "I couldn't find enough information in the provided study material to answer that accurately."
+      }
+    ]
+  }
+}

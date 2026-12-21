@@ -5,16 +5,10 @@ from __future__ import annotations
 import math
 from typing import Any
 
-
 class ValidationError(ValueError):
     """Raised when an AI pipeline input cannot be safely processed."""
 
-
-def require_text(
-    value: Any,
-    field: str = "text",
-    max_length: int = 200_000,
-) -> str:
+def require_text(value: Any, field: str = "text", max_length: int = 200_000) -> str:
     """Validate and normalize a required text value."""
 
     if not isinstance(value, str) or not value.strip():
@@ -23,32 +17,20 @@ def require_text(
     text = value.strip()
 
     if len(text) > max_length:
-        raise ValidationError(
-            f"{field} exceeds the maximum supported length."
-        )
+        raise ValidationError(f"{field} exceeds the maximum supported length.")
 
     return text
 
-
-def require_positive_int(
-    value: Any,
-    field: str,
-    maximum: int = 100,
-) -> int:
+def require_positive_int(value: Any, field: str, maximum: int = 100) -> int:
     """Validate an integer in the range 1..maximum."""
 
     if isinstance(value, bool) or not isinstance(value, int):
-        raise ValidationError(
-            f"{field} must be a positive integer."
-        )
+        raise ValidationError(f"{field} must be a positive integer.")
 
     if value < 1 or value > maximum:
-        raise ValidationError(
-            f"{field} must be between 1 and {maximum}."
-        )
+        raise ValidationError(f"{field} must be between 1 and {maximum}.")
 
     return value
-
 
 def sanitize_metadata(metadata: Any) -> dict[str, Any]:
     """Keep only safe scalar metadata values for vector storage."""

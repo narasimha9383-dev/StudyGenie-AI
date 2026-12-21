@@ -5,48 +5,22 @@ import {
   MessageSquareText,
   Sparkles,
   Zap,
-  Cloud,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import api from "../api/axios";
 
 const prompts = [
-  "Explain this topic from my material",
-  "Summarize the most important concepts",
-  "Give me an example based on my PDFs",
+  "Summarize the most important concepts in this PDF",
+  "List the key topics covered in this material",
+  "Give me key definitions and examples from this PDF",
 ];
 
-const LLM_PROVIDERS = {
-  local: {
-    name: "Local (Qwen 3.5)",
-    description:
-      "Fast local LLM • Runs on your device • No API calls • Privacy-first",
-    icon: Zap,
-    badge: "Local",
-    badgeColor: "bg-blue-500/20 text-blue-300 border-blue-500/30",
-    speed: "Fast",
-    privacy: "Private",
-  },
-  openrouter: {
-    name: "OpenRouter (Premium)",
-    description:
-      "Advanced cloud models • Better reasoning • Higher accuracy • API-based",
-    icon: Cloud,
-    badge: "Cloud",
-    badgeColor: "bg-purple-500/20 text-purple-300 border-purple-500/30",
-    speed: "Balanced",
-    privacy: "Encrypted",
-  },
-  groq: {
-    name: "Groq (GPT-OSS 20B)",
-    description:
-      "Fast hosted inference • OpenAI-compatible • Requires backend GROQ_API_KEY",
-    icon: Zap,
-    badge: "Groq",
-    badgeColor: "bg-emerald-500/20 text-emerald-300 border-emerald-500/30",
-    speed: "Very fast",
-    privacy: "Encrypted",
-  },
+const QWEN_PROVIDER = {
+  name: "Local (Qwen 3.5 0.8B)",
+  description:
+    "In-process Python Qwen 3.5 (0.8B) • No cloud API calls • Privacy-first",
+  speed: "Local",
+  privacy: "Private",
 };
 
 export default function Chatbot() {
@@ -55,8 +29,8 @@ export default function Chatbot() {
       role: "assistant",
       content:
         "Hi — I’m your AI Tutor. Ask a question about the study material you have uploaded.",
-      llm_provider: "local",
-      llm_model: "Qwen 3.5",
+      llm_provider: "qwen",
+      llm_model: "Qwen/Qwen3.5-0.8B",
     },
   ]);
   const [input, setInput] = useState("");
@@ -64,9 +38,7 @@ export default function Chatbot() {
   const [readyCount, setReadyCount] = useState(null);
   const [processedPdfs, setProcessedPdfs] = useState([]);
   const [selectedPdfId, setSelectedPdfId] = useState("");
-  const [selectedLlmProvider, setSelectedLlmProvider] = useState("local");
   const [libraryError, setLibraryError] = useState("");
-  const [llmSettings, setLlmSettings] = useState(false);
   const bottomRef = useRef(null);
 
   // Never return the result of an async operation (or a DOM method) from an
@@ -84,7 +56,7 @@ export default function Chatbot() {
       try {
         const { data } = await api.get("/pdf");
         if (mounted) {
-          const completed = data.filter(
+          const completed = (data || []).filter(
             (pdf) => pdf.status === "completed" && pdf.ragReady !== false,
           );
           setProcessedPdfs(completed);
@@ -132,7 +104,6 @@ export default function Chatbot() {
       const { data } = await api.post("/chat", {
         question,
         pdfId: selectedPdfId || undefined,
-        llmProvider: selectedLlmProvider || undefined,
       });
       setMessages((items) => [
         ...items,
@@ -169,22 +140,15 @@ export default function Chatbot() {
     if (
       message.role !== "assistant" ||
       message.mode === "greeting" ||
-      message.llm_used !== true ||
-      !message.llm_provider
+      message.llm_used !== true
     ) return null;
 
-    const provider = LLM_PROVIDERS[message.llm_provider];
-    if (!provider) return null;
-
-    const Icon = provider.icon;
     return (
-      <div
-        className={`mt-3 inline-flex items-center gap-2 rounded-lg border ${provider.badgeColor} px-2.5 py-1.5 text-xs`}
-      >
-        <Icon size={14} />
-        <span className="font-medium">{provider.badge}</span>
+      <div className="mt-3 inline-flex items-center gap-2 rounded-lg border border-blue-500/30 bg-blue-500/20 px-2.5 py-1.5 text-xs text-blue-300">
+        <Zap size={14} />
+        <span className="font-medium">Qwen</span>
         <span className="text-opacity-70">
-          • {message.llm_model || "AI Model"}
+          • {message.llm_model || QWEN_PROVIDER.name}
         </span>
       </div>
     );
@@ -369,88 +333,25 @@ export default function Chatbot() {
       <aside className="space-y-5">
         {/* LLM Settings Card */}
         <article className="neon-card rounded-[18px] bg-[#111d20]/95 p-5">
-          <div className="flex items-center justify-between mb-4">
-            <div className="flex items-center gap-2 text-[#65ff45]">
-              <Zap size={17} />
-              <h2 className="font-semibold">LLM Provider</h2>
-            </div>
-            <button
-              onClick={() => setLlmSettings(!llmSettings)}
-              className="text-xs text-zinc-400 hover:text-zinc-300 transition"
-            >
-              {llmSettings ? "✕" : "⚙"}
-            </button>
+          <div className="flex items-center gap-2 text-[#65ff45] mb-4">
+            <Zap size={17} />
+            <h2 className="font-semibold">LLM Provider</h2>
           </div>
-
-          {llmSettings ? (
-            <div className="space-y-3">
-              {Object.entries(LLM_PROVIDERS).map(([key, provider]) => {
-                const Icon = provider.icon;
-                const isSelected = selectedLlmProvider === key;
-                return (
-                  <button
-                    key={key}
-                    onClick={() => setSelectedLlmProvider(key)}
-                    className={`w-full rounded-lg border-2 p-3 text-left transition ${
-                      isSelected
-                        ? "border-[#39ff14] bg-[#39ff14]/10"
-                        : "border-white/10 bg-[#0c1517] hover:border-white/20"
-                    }`}
-                  >
-                    <div className="flex items-start gap-3">
-                      <Icon
-                        size={16}
-                        className="mt-1 flex-shrink-0 text-[#65ff45]"
-                      />
-                      <div className="flex-1">
-                        <div className="font-semibold text-white text-sm">
-                          {provider.name}
-                        </div>
-                        <p className="text-xs text-zinc-400 mt-1">
-                          {provider.description}
-                        </p>
-                        <div className="flex gap-2 mt-2 text-xs">
-                          <span className="text-zinc-500">
-                            Speed:{" "}
-                            <span className="text-zinc-300">
-                              {provider.speed}
-                            </span>
-                          </span>
-                          <span className="text-zinc-500">
-                            Privacy:{" "}
-                            <span className="text-zinc-300">
-                              {provider.privacy}
-                            </span>
-                          </span>
-                        </div>
-                      </div>
-                      {isSelected && (
-                        <div className="text-[#39ff14] text-lg flex-shrink-0">
-                          ✓
-                        </div>
-                      )}
-                    </div>
-                  </button>
-                );
-              })}
+          <div className="rounded-lg bg-[#0c1517] p-3 border border-white/10">
+            <div className="flex items-center gap-2">
+              <Zap size={16} className="text-[#65ff45]" />
+              <span className="text-sm font-medium text-white">
+                {QWEN_PROVIDER.name}
+              </span>
             </div>
-          ) : (
-            <div className="rounded-lg bg-[#0c1517] p-3 border border-white/10">
-              <div className="flex items-center gap-2">
-                {(() => {
-                  const Icon = LLM_PROVIDERS[selectedLlmProvider]?.icon || Zap;
-                  return <Icon size={16} className="text-[#65ff45]" />;
-                })()}
-                <span className="text-sm font-medium text-white">
-                  {LLM_PROVIDERS[selectedLlmProvider]?.name ||
-                    "Local (Qwen 3.5)"}
-                </span>
-              </div>
-              <p className="text-xs text-zinc-400 mt-2">
-                {LLM_PROVIDERS[selectedLlmProvider]?.description}
-              </p>
+            <p className="text-xs text-zinc-400 mt-2">
+              {QWEN_PROVIDER.description}
+            </p>
+            <div className="flex gap-3 mt-2 text-xs text-zinc-500">
+              <span>Mode: <span className="text-zinc-300">{QWEN_PROVIDER.speed}</span></span>
+              <span>Privacy: <span className="text-zinc-300">{QWEN_PROVIDER.privacy}</span></span>
             </div>
-          )}
+          </div>
         </article>
 
         <article className="neon-card rounded-[18px] bg-[#111d20]/95 p-5">
@@ -470,35 +371,6 @@ export default function Chatbot() {
             <li>• Wait until its status is completed.</li>
             <li>• Ask a specific question from the document.</li>
           </ul>
-        </article>
-
-        {/* Provider comparison */}
-        <article className="neon-card rounded-[18px] bg-[#111d20]/95 p-5 text-xs">
-          <h2 className="font-semibold mb-3">Provider Comparison</h2>
-          <div className="space-y-2 text-zinc-300">
-            <div className="grid grid-cols-2 gap-3">
-              <div className="rounded bg-[#0c1517] p-2">
-                <div className="font-semibold text-[#65ff45]">Local</div>
-                <div className="text-zinc-400 mt-1">
-                  ⚡ No API calls
-                  <br />
-                  🔒 Private
-                  <br />
-                  📦 Self-contained
-                </div>
-              </div>
-              <div className="rounded bg-[#0c1517] p-2">
-                <div className="font-semibold text-purple-300">Cloud</div>
-                <div className="text-zinc-400 mt-1">
-                  🚀 Advanced models
-                  <br />
-                  🔐 Encrypted
-                  <br />
-                  ⚙️ High accuracy
-                </div>
-              </div>
-            </div>
-          </div>
         </article>
       </aside>
     </section>

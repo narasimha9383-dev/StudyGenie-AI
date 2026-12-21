@@ -35,15 +35,9 @@ from dataclasses import dataclass
 from threading import Lock
 from typing import Any, Dict, Optional
 
-from ai.generation.llm_service import (
-    LLMGenerationError,
-    LLMService,
-)
+from ai.generation.llm_service import (LLMGenerationError, LLMService)
 from ai.generation.prompt_service import PromptService
-from ai.generation.response_formatter import (
-    ResponseFormatter,
-    ResponseFormatterError,
-)
+from ai.generation.response_formatter import (ResponseFormatter, ResponseFormatterError)
 
 
 logger = logging.getLogger(__name__)
@@ -86,20 +80,11 @@ class NotesGeneratorConfig:
                 minimum=cls.MIN_REPAIR_TOKENS,
                 maximum=cls.MAX_REPAIR_TOKENS,
             ),
-            enable_json_repair=cls._read_bool(
-                "NOTES_ENABLE_JSON_REPAIR",
-                default=True,
-            ),
+            enable_json_repair=cls._read_bool("NOTES_ENABLE_JSON_REPAIR", default=True),
         )
 
     @staticmethod
-    def _read_int(
-        name: str,
-        *,
-        default: int,
-        minimum: int,
-        maximum: int,
-    ) -> int:
+    def _read_int(name: str, *, default: int, minimum: int, maximum: int) -> int:
         value = os.getenv(name)
 
         if value is None:
@@ -108,22 +93,13 @@ class NotesGeneratorConfig:
         try:
             value = int(value)
         except ValueError:
-            logger.warning(
-                "Invalid %s=%r. Using default=%d.",
-                name,
-                value,
-                default,
-            )
+            logger.warning("Invalid %s=%r. Using default=%d.", name, value, default)
             return default
 
         return max(minimum, min(value, maximum))
 
     @staticmethod
-    def _read_bool(
-        name: str,
-        *,
-        default: bool,
-    ) -> bool:
+    def _read_bool(name: str, *, default: bool) -> bool:
         value = os.getenv(name)
 
         if value is None:
@@ -137,12 +113,7 @@ class NotesGeneratorConfig:
         if value in {"0", "false", "no", "off"}:
             return False
 
-        logger.warning(
-            "Invalid %s=%r. Using default=%s.",
-            name,
-            value,
-            default,
-        )
+        logger.warning("Invalid %s=%r. Using default=%s.", name, value, default)
 
         return default
 
@@ -164,13 +135,7 @@ class NotesGenerator:
 
     SERVICE_NAME = "StudyGenie Notes Generator"
 
-    REQUIRED_FIELDS = (
-        "title",
-        "summary",
-        "key_concepts",
-        "important_points",
-        "revision_tips",
-    )
+    REQUIRED_FIELDS = ("title", "summary", "key_concepts", "important_points", "revision_tips")
 
     def __init__(
         self,
@@ -182,12 +147,8 @@ class NotesGenerator:
 
         self.llm_service = llm_service or LLMService()
         self.prompt_service = prompt_service or PromptService()
-        self.response_formatter = (
-            response_formatter or ResponseFormatter()
-        )
-        self.config = (
-            config or NotesGeneratorConfig.from_environment()
-        )
+        self.response_formatter = (response_formatter or ResponseFormatter())
+        self.config = (config or NotesGeneratorConfig.from_environment())
 
         self._statistics = NotesGeneratorStatistics()
         self._statistics_lock = Lock()
@@ -201,16 +162,12 @@ class NotesGenerator:
         """Validate study material."""
 
         if not isinstance(content, str):
-            raise NotesGeneratorError(
-                "Content must be a string."
-            )
+            raise NotesGeneratorError("Content must be a string.")
 
         content = content.strip()
 
         if not content:
-            raise NotesGeneratorError(
-                "Content cannot be empty."
-            )
+            raise NotesGeneratorError("Content cannot be empty.")
 
         return content
 
@@ -222,21 +179,13 @@ class NotesGenerator:
         """Build notes prompt using PromptService."""
 
         try:
-            prompt = self.prompt_service.build_notes_prompt(
-                content=content
-            )
+            prompt = self.prompt_service.build_notes_prompt(content=content)
         except Exception as error:
-            logger.exception(
-                "Failed to build notes prompt."
-            )
-            raise NotesGenerationError(
-                "Failed to build notes generation prompt."
-            ) from error
+            logger.exception("Failed to build notes prompt.")
+            raise NotesGenerationError("Failed to build notes generation prompt.") from error
 
         if not isinstance(prompt, str) or not prompt.strip():
-            raise NotesGenerationError(
-                "Generated notes prompt is empty."
-            )
+            raise NotesGenerationError("Generated notes prompt is empty.")
 
         return prompt
 
@@ -244,41 +193,25 @@ class NotesGenerator:
     # LLM
     # =========================================================
 
-    def _generate_json(
-        self,
-        prompt: str,
-        max_tokens: int,
-    ) -> str:
+    def _generate_json(self, prompt: str, max_tokens: int) -> str:
         """Generate JSON using the shared LLM service."""
 
         try:
             response = self.llm_service.generate_json(
                 prompt=prompt,
                 max_tokens=max_tokens,
-                timeout=getattr(
-                    self.llm_service,
-                    "notes_timeout",
-                    None,
-                ),
+                timeout=getattr(self.llm_service, "notes_timeout", None),
             )
 
         except LLMGenerationError as error:
-            raise NotesGenerationError(
-                f"LLM failed to generate notes: {error}"
-            ) from error
+            raise NotesGenerationError(f"LLM failed to generate notes: {error}") from error
 
         except Exception as error:
-            logger.exception(
-                "Unexpected LLM error."
-            )
-            raise NotesGenerationError(
-                "Unexpected error during notes generation."
-            ) from error
+            logger.exception("Unexpected LLM error.")
+            raise NotesGenerationError("Unexpected error during notes generation.") from error
 
         if not isinstance(response, str) or not response.strip():
-            raise NotesGenerationError(
-                "LLM returned an empty response."
-            )
+            raise NotesGenerationError("LLM returned an empty response.")
 
         return response
 
@@ -286,52 +219,32 @@ class NotesGenerator:
         """Generate the initial notes response."""
 
         if not isinstance(prompt, str) or not prompt.strip():
-            raise NotesGenerationError(
-                "Notes prompt cannot be empty."
-            )
+            raise NotesGenerationError("Notes prompt cannot be empty.")
 
-        return self._generate_json(
-            prompt,
-            self.config.max_tokens,
-        )
+        return self._generate_json(prompt, self.config.max_tokens)
 
     # =========================================================
     # Parsing
     # =========================================================
 
-    def parse_notes(
-        self,
-        response: str,
-    ) -> Dict[str, Any]:
+    def parse_notes(self, response: str) -> Dict[str, Any]:
         """Parse notes using ResponseFormatter."""
 
         if not isinstance(response, str) or not response.strip():
-            raise NotesGenerationError(
-                "Cannot parse an empty response."
-            )
+            raise NotesGenerationError("Cannot parse an empty response.")
 
         try:
-            notes = self.response_formatter.parse_notes(
-                response
-            )
+            notes = self.response_formatter.parse_notes(response)
 
         except ResponseFormatterError as error:
-            raise NotesGenerationError(
-                "Generated notes failed response validation."
-            ) from error
+            raise NotesGenerationError("Generated notes failed response validation.") from error
 
         except Exception as error:
-            logger.exception(
-                "Unexpected notes parsing error."
-            )
-            raise NotesGenerationError(
-                "Unexpected error while parsing notes."
-            ) from error
+            logger.exception("Unexpected notes parsing error.")
+            raise NotesGenerationError("Unexpected error while parsing notes.") from error
 
         if not isinstance(notes, dict):
-            raise NotesGenerationError(
-                "Parsed notes must be an object."
-            )
+            raise NotesGenerationError("Parsed notes must be an object.")
 
         return notes
 
@@ -339,15 +252,10 @@ class NotesGenerator:
     # JSON Repair
     # =========================================================
 
-    def _build_repair_prompt(
-        self,
-        original_prompt: str,
-    ) -> str:
+    def _build_repair_prompt(self, original_prompt: str) -> str:
         """Build a strict JSON repair prompt."""
 
-        fields = ", ".join(
-            self.REQUIRED_FIELDS
-        )
+        fields = ", ".join(self.REQUIRED_FIELDS)
 
         return f"""
 {original_prompt}
@@ -370,43 +278,25 @@ Rules:
 - Use only the supplied study material.
 """.strip()
 
-    def _repair_notes(
-        self,
-        original_prompt: str,
-    ) -> Dict[str, Any]:
+    def _repair_notes(self, original_prompt: str) -> Dict[str, Any]:
         """Attempt exactly one JSON repair."""
 
-        self._increment(
-            "repair_attempts"
-        )
+        self._increment("repair_attempts")
 
-        repair_prompt = self._build_repair_prompt(
-            original_prompt
-        )
+        repair_prompt = self._build_repair_prompt(original_prompt)
 
         try:
-            response = self._generate_json(
-                repair_prompt,
-                self.config.repair_max_tokens,
-            )
+            response = self._generate_json(repair_prompt, self.config.repair_max_tokens)
 
-            notes = self.parse_notes(
-                response
-            )
+            notes = self.parse_notes(response)
 
         except NotesGenerationError:
-            logger.warning(
-                "Notes JSON repair failed."
-            )
+            logger.warning("Notes JSON repair failed.")
             raise
 
-        self._increment(
-            "repair_successes"
-        )
+        self._increment("repair_successes")
 
-        logger.info(
-            "Notes JSON repair succeeded."
-        )
+        logger.info("Notes JSON repair succeeded.")
 
         return notes
 
@@ -414,106 +304,63 @@ Rules:
     # Main Generation
     # =========================================================
 
-    def generate(
-        self,
-        content: str,
-    ) -> Dict[str, Any]:
+    def generate(self, content: str) -> Dict[str, Any]:
         """Generate structured study notes."""
 
         started_at = time.perf_counter()
 
-        self._increment(
-            "total_requests"
-        )
+        self._increment("total_requests")
 
         try:
-            content = self.validate_content(
-                content
-            )
+            content = self.validate_content(content)
 
-            prompt = self.build_prompt(
-                content
-            )
+            prompt = self.build_prompt(content)
 
-            response = self.generate_notes(
-                prompt
-            )
+            response = self.generate_notes(prompt)
 
             try:
-                notes = self.parse_notes(
-                    response
-                )
+                notes = self.parse_notes(response)
 
             except NotesGenerationError as original_error:
 
                 if not self.config.enable_json_repair:
                     raise
 
-                logger.warning(
-                    "Initial notes response was invalid. "
-                    "Attempting JSON repair."
-                )
+                logger.warning("Initial notes response was invalid. " "Attempting JSON repair.")
 
                 try:
-                    notes = self._repair_notes(
-                        prompt
-                    )
+                    notes = self._repair_notes(prompt)
 
                 except NotesGenerationError:
                     raise original_error from original_error
 
-            self._increment(
-                "successful_requests"
-            )
+            self._increment("successful_requests")
 
-            self._record_duration(
-                started_at
-            )
+            self._record_duration(started_at)
 
-            logger.info(
-                "Notes generation completed successfully."
-            )
+            logger.info("Notes generation completed successfully.")
 
-            return self.response_formatter.success(
-                notes
-            )
+            return self.response_formatter.success(notes)
 
         except NotesGeneratorError as error:
 
-            self._increment(
-                "failed_requests"
-            )
+            self._increment("failed_requests")
 
-            self._record_duration(
-                started_at
-            )
+            self._record_duration(started_at)
 
-            logger.warning(
-                "Notes generation failed: %s",
-                error,
-            )
+            logger.warning("Notes generation failed: %s", error)
 
-            return self.response_formatter.error(
-                str(error)
-            )
+            return self.response_formatter.error(str(error))
 
         except Exception:
 
-            self._increment(
-                "failed_requests"
-            )
+            self._increment("failed_requests")
 
-            self._record_duration(
-                started_at
-            )
+            self._record_duration(started_at)
 
-            logger.exception(
-                "Unexpected NotesGenerator failure."
-            )
+            logger.exception("Unexpected NotesGenerator failure.")
 
-            return self.response_formatter.error(
-                "Unexpected notes generation failure."
-            )
+            return self.response_formatter.error("Unexpected notes generation failure.")
 
     # =========================================================
     # Health
@@ -523,53 +370,31 @@ Rules:
         """Check LLM availability."""
 
         try:
-            return bool(
-                self.llm_service.health_check()
-            )
+            return bool(self.llm_service.health_check())
         except Exception:
-            logger.exception(
-                "NotesGenerator health check failed."
-            )
+            logger.exception("NotesGenerator health check failed.")
             return False
 
     # =========================================================
     # Statistics
     # =========================================================
 
-    def _increment(
-        self,
-        field: str,
-    ) -> None:
+    def _increment(self, field: str) -> None:
         """Thread-safe counter increment."""
 
         with self._statistics_lock:
-            value = getattr(
-                self._statistics,
-                field,
-                None,
-            )
+            value = getattr(self._statistics, field, None)
 
             if isinstance(value, int):
-                setattr(
-                    self._statistics,
-                    field,
-                    value + 1,
-                )
+                setattr(self._statistics, field, value + 1)
 
-    def _record_duration(
-        self,
-        started_at: float,
-    ) -> float:
+    def _record_duration(self, started_at: float) -> float:
         """Record elapsed generation time."""
 
-        elapsed_ms = (
-            time.perf_counter() - started_at
-        ) * 1000
+        elapsed_ms = (time.perf_counter() - started_at) * 1000
 
         with self._statistics_lock:
-            self._statistics.total_generation_ms += (
-                elapsed_ms
-            )
+            self._statistics.total_generation_ms += (elapsed_ms)
 
         return elapsed_ms
 
@@ -595,19 +420,8 @@ Rules:
             "failed_requests": stats.failed_requests,
             "repair_attempts": stats.repair_attempts,
             "repair_successes": stats.repair_successes,
-            "success_rate": round(
-                (
-                    stats.successful_requests
-                    / max(total, 1)
-                )
-                * 100,
-                2,
-            ),
-            "average_generation_ms": round(
-                stats.total_generation_ms
-                / max(total, 1),
-                2,
-            ),
+            "success_rate": round((stats.successful_requests / max(total, 1)) * 100, 2),
+            "average_generation_ms": round(stats.total_generation_ms / max(total, 1), 2),
         }
 
     def get_service_information(self) -> Dict[str, Any]:
@@ -617,12 +431,8 @@ Rules:
             "service": self.SERVICE_NAME,
             "config": {
                 "max_tokens": self.config.max_tokens,
-                "repair_max_tokens": (
-                    self.config.repair_max_tokens
-                ),
-                "json_repair_enabled": (
-                    self.config.enable_json_repair
-                ),
+                "repair_max_tokens": (self.config.repair_max_tokens),
+                "json_repair_enabled": (self.config.enable_json_repair),
             },
             "statistics": self.get_statistics(),
         }
@@ -643,18 +453,13 @@ Rules:
         LLMService owns the actual model/network resources.
         """
 
-        logger.debug(
-            "NotesGenerator close requested."
-        )
+        logger.debug("NotesGenerator close requested.")
 
     # =========================================================
     # Callable
     # =========================================================
 
-    def __call__(
-        self,
-        content: str,
-    ) -> Dict[str, Any]:
+    def __call__(self, content: str) -> Dict[str, Any]:
         """Allow direct invocation."""
 
         return self.generate(content)

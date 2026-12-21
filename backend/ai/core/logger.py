@@ -7,16 +7,12 @@ import logging
 import os
 from typing import Any
 
-
 class JsonFormatter(logging.Formatter):
     """Format log records as compact JSON."""
 
     def format(self, record: logging.LogRecord) -> str:
         payload: dict[str, Any] = {
-            "timestamp": self.formatTime(
-                record,
-                "%Y-%m-%dT%H:%M:%S%z",
-            ),
+            "timestamp": self.formatTime(record, "%Y-%m-%dT%H:%M:%S%z"),
             "level": record.levelname,
             "logger": record.name,
             "message": record.getMessage(),
@@ -25,11 +21,7 @@ class JsonFormatter(logging.Formatter):
         if record.exc_info:
             payload["exception"] = self.formatException(record.exc_info)
 
-        return json.dumps(
-            payload,
-            ensure_ascii=False,
-        )
-
+        return json.dumps(payload, ensure_ascii=False)
 
 def get_logger(name: str = "StudyGenie.AI") -> logging.Logger:
     """Return a consistently configured AI logger."""

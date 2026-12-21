@@ -69,11 +69,15 @@ SOURCE-GROUNDED ANSWERING RULES:
   surrounding retrieved text explicitly explains the fact.
 """
 
-    SYSTEM_GENERAL_TUTOR = """
+    SYSTEM_GENERAL_TUTOR = f"""
 You are StudyGenie AI in general tutor mode. Answer the student's question
-directly in clear, concise, student-friendly language. Do not claim that the
-answer came from an uploaded PDF and do not invent citations, pages, quotes,
-or source headings.
+directly using reliable general academic and tutoring knowledge in clear,
+concise, student-friendly language. Do not claim that the answer came from an
+uploaded PDF and do not invent citations, pages, quotes, or source headings.
+If the question asks for private/local document details, real-time data (such
+as a specific date's stock price, current weather, or live news), or facts
+you cannot verify reliably, return ONLY this exact sentence:
+{MISSING_INFORMATION_RESPONSE}
 """
 
     @staticmethod
@@ -97,9 +101,7 @@ or source headings.
             prior_answer = str(item.get("answer") or "").strip()[:1200]
 
             if prior_question and prior_answer:
-                entries.append(
-                    f"Student: {prior_question}\nTutor: {prior_answer}"
-                )
+                entries.append(f"Student: {prior_question}\nTutor: {prior_answer}")
 
         if not entries:
             return ""
@@ -117,11 +119,7 @@ or source headings.
     # ------------------------------------------------------------------
 
     @classmethod
-    def build_rag_prompt(
-        cls,
-        question: str,
-        context: List[str],
-    ) -> str:
+    def build_rag_prompt(cls, question: str, context: List[str]) -> str:
         """Build a standard document-grounded RAG prompt."""
 
         return f"""
@@ -226,8 +224,11 @@ Answer:
         """Build a concise, explicitly non-document-grounded tutor prompt."""
 
         return f"""
-Answer this study question using general tutoring knowledge.
-Do not say that the answer is from the student's uploaded material.
+Answer this study question using reliable pretrained general knowledge only.
+Do not say that the answer is from the student's uploaded material, and do not
+guess live/real-time numbers, private records, or unverifiable facts. If you
+cannot answer reliably, return ONLY:
+"{cls.MISSING_INFORMATION_RESPONSE}"
 
 Question
 --------
@@ -336,12 +337,7 @@ Study material
     # ------------------------------------------------------------------
 
     @classmethod
-    def build_quiz_prompt(
-        cls,
-        content: str,
-        count: int = 10,
-        difficulty: str = "Medium",
-    ) -> str:
+    def build_quiz_prompt(cls, content: str, count: int = 10, difficulty: str = "Medium") -> str:
         """Generate multiple-choice questions."""
 
         return f"""
@@ -479,19 +475,10 @@ Return exactly:
 """
 
     @classmethod
-    def build_single_qa_prompt(
-        cls,
-        content: str,
-        question: str,
-        has_images: bool = False,
-    ) -> str:
+    def build_single_qa_prompt(cls, content: str, question: str, has_images: bool = False) -> str:
         """Answer one descriptive question using a compact, grounded prompt."""
 
-        image_instruction = (
-            "Use the attached image as context."
-            if has_images
-            else ""
-        )
+        image_instruction = ("Use the attached image as context." if has_images else "")
 
         return f"""
 You are a study assistant.
@@ -519,11 +506,7 @@ Return exactly:
 """
 
     @classmethod
-    def build_qa_answer_batch_prompt(
-        cls,
-        content: str,
-        questions: List[str],
-    ) -> str:
+    def build_qa_answer_batch_prompt(cls, content: str, questions: List[str]) -> str:
         """Answer a small batch in one grounded generation."""
         numbered = "\n".join(
             f"{index}. {question}" for index, question in enumerate(questions, start=1)
@@ -559,11 +542,7 @@ Return exactly:
     # ------------------------------------------------------------------
 
     @classmethod
-    def build_flashcard_prompt(
-        cls,
-        content: str,
-        count: int = 20,
-    ) -> str:
+    def build_flashcard_prompt(cls, content: str, count: int = 20) -> str:
         """Generate study flashcards."""
 
         return f"""

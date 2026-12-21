@@ -5,14 +5,11 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, Iterable, List
 
-
 _TERM_PATTERN = re.compile(r"[a-z0-9][a-z0-9_-]{2,}")
-
 
 def _terms(value: str) -> set[str]:
     """Extract normalized terms from text."""
     return set(_TERM_PATTERN.findall(value.lower()))
-
 
 def _unit_score(value: Any) -> float:
     """Coerce untrusted store scores without breaking a user query."""
@@ -24,15 +21,10 @@ def _unit_score(value: Any) -> float:
         return 0.0
     return max(0.0, min(1.0, score))
 
-
 class HybridSearch:
     """Combine lexical keyword relevance with semantic similarity."""
 
-    def __init__(
-        self,
-        lexical_weight: float = 0.35,
-        semantic_weight: float = 0.65,
-    ) -> None:
+    def __init__(self, lexical_weight: float = 0.35, semantic_weight: float = 0.65) -> None:
         total = float(lexical_weight) + float(semantic_weight)
 
         if total <= 0:
@@ -74,10 +66,7 @@ class HybridSearch:
 
             document_terms = _terms(text)
 
-            lexical_score = (
-                len(query_terms & document_terms)
-                / max(len(query_terms), 1)
-            )
+            lexical_score = (len(query_terms & document_terms) / max(len(query_terms), 1))
 
             semantic_score = _unit_score(item.get("semantic_score", item.get("score", 0.0)))
 
@@ -96,9 +85,6 @@ class HybridSearch:
 
             results.append(item)
 
-        results.sort(
-            key=lambda item: item["score"],
-            reverse=True,
-        )
+        results.sort(key=lambda item: item["score"], reverse=True)
 
         return results[:limit]

@@ -4,15 +4,10 @@ from __future__ import annotations
 
 from typing import Any, Dict, Iterable, List
 
-
-
 class RerankerService:
     """Rerank retrieved documents using semantic cross-encoder relevance."""
 
-    def __init__(
-        self,
-        model_name: str = "cross-encoder/ms-marco-MiniLM-L-6-v2",
-    ) -> None:
+    def __init__(self, model_name: str = "cross-encoder/ms-marco-MiniLM-L-6-v2") -> None:
         # Loading the model at application start makes every RAG request fail
         # when a local cache is cold or the optional model cannot be fetched.
         # Keep the same reranking architecture, but load only when a query
@@ -25,7 +20,10 @@ class RerankerService:
             # Optional dependency: retrieval can still use hybrid ranking if
             # the cross-encoder package/model is unavailable.
             from sentence_transformers import CrossEncoder
-            self.model = CrossEncoder(self.model_name)
+            try:
+                self.model = CrossEncoder(self.model_name, local_files_only=True)
+            except Exception:
+                self.model = CrossEncoder(self.model_name)
         return self.model
 
     def rerank(
@@ -47,12 +45,7 @@ class RerankerService:
         for result in results:
             item = dict(result)
 
-            text = (
-                item.get("content")
-                or item.get("document")
-                or item.get("text")
-                or ""
-            )
+            text = (item.get("content") or item.get("document") or item.get("text") or "")
 
             text = str(text).strip()
 
@@ -72,9 +65,6 @@ class RerankerService:
         for item, score in zip(items, scores):
             item["rerank_score"] = round(float(score), 6)
 
-        items.sort(
-            key=lambda item: item["rerank_score"],
-            reverse=True,
-        )
+        items.sort(key=lambda item: item["rerank_score"], reverse=True)
 
         return items[:top_k]

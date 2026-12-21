@@ -23,15 +23,12 @@ from typing import Any, Dict, Optional
 
 from ai.core.logger import get_logger
 
-
 logger = get_logger("StudyGenie.AI.query_input")
 
 MAX_QUERY_CHARS = 2000
 
-
 class QueryInputError(Exception):
     """Raised when query input cannot be converted into usable text."""
-
 
 def normalize_query(text: str) -> str:
     """Clean and validate query text."""
@@ -46,7 +43,6 @@ def normalize_query(text: str) -> str:
 
     return text[:MAX_QUERY_CHARS].rstrip()
 
-
 def extract_query_from_pdf(path: str) -> str:
     """
     Extract question text from a PDF.
@@ -55,10 +51,7 @@ def extract_query_from_pdf(path: str) -> str:
     It is NOT indexed or stored in the vector database.
     """
 
-    from ai.ingestion.pdf_processor import (
-        PDFProcessor,
-        PDFProcessorError,
-    )
+    from ai.ingestion.pdf_processor import (PDFProcessor, PDFProcessorError)
 
     processor = PDFProcessor()
 
@@ -73,23 +66,13 @@ def extract_query_from_pdf(path: str) -> str:
         processor.close()
 
     if not text or not text.strip():
-        raise QueryInputError(
-            "The question PDF has no extractable text "
-            "(it may be scanned)."
-        )
+        raise QueryInputError("The question PDF has no extractable text " "(it may be scanned).")
 
-    logger.info(
-        "[RAG] query source=pdf extracted_chars=%d",
-        len(text),
-    )
+    logger.info("[RAG] query source=pdf extracted_chars=%d", len(text))
 
     return normalize_query(text)
 
-
-def extract_query_from_image(
-    path: str,
-    llm_service: Optional[Any] = None,
-) -> str:
+def extract_query_from_image(path: str, llm_service: Optional[Any] = None) -> str:
     """
     Extract question text from an image using the configured vision-capable LLM.
 
@@ -106,15 +89,9 @@ def extract_query_from_image(
     if not data:
         raise QueryInputError("Image file is empty.")
 
-    mime_type = (
-        mimetypes.guess_type(str(file_path))[0]
-        or "image/png"
-    )
+    mime_type = (mimetypes.guess_type(str(file_path))[0] or "image/png")
 
-    data_uri = (
-        f"data:{mime_type};base64,"
-        f"{base64.b64encode(data).decode('ascii')}"
-    )
+    data_uri = (f"data:{mime_type};base64," f"{base64.b64encode(data).decode('ascii')}")
 
     if llm_service is None:
         from ai.generation.llm_service import LLMService
@@ -136,11 +113,7 @@ NO_TEXT
 """.strip()
 
     try:
-        raw = llm_service.generate(
-            instruction,
-            images=[data_uri],
-            temperature=0.0,
-        )
+        raw = llm_service.generate(instruction, images=[data_uri], temperature=0.0)
 
     except LLMGenerationError as error:
         logger.warning(
@@ -156,22 +129,13 @@ NO_TEXT
     text = (raw or "").strip()
 
     if not text or text.upper() == "NO_TEXT":
-        raise QueryInputError(
-            "No readable question text was found in the image."
-        )
+        raise QueryInputError("No readable question text was found in the image.")
 
-    logger.info(
-        "[RAG] query source=image extracted_chars=%d",
-        len(text),
-    )
+    logger.info("[RAG] query source=image extracted_chars=%d", len(text))
 
     return normalize_query(text)
 
-
-def resolve_query(
-    payload: Dict[str, Any],
-    llm_service: Optional[Any] = None,
-) -> str:
+def resolve_query(payload: Dict[str, Any], llm_service: Optional[Any] = None) -> str:
     """
     Convert a query payload into normalized question text.
 
@@ -196,35 +160,20 @@ def resolve_query(
     if not isinstance(payload, dict):
         raise QueryInputError("Query payload must be an object.")
 
-    query_type = (
-        str(payload.get("type") or "text")
-        .strip()
-        .lower()
-    )
+    query_type = (str(payload.get("type") or "text").strip().lower())
 
     if query_type == "text":
-        return normalize_query(
-            str(payload.get("text") or "")
-        )
+        return normalize_query(str(payload.get("text") or ""))
 
-    path = str(
-        payload.get("path") or ""
-    ).strip()
+    path = str(payload.get("path") or "").strip()
 
     if not path:
-        raise QueryInputError(
-            "A file path is required for pdf/image queries."
-        )
+        raise QueryInputError("A file path is required for pdf/image queries.")
 
     if query_type == "pdf":
         return extract_query_from_pdf(path)
 
     if query_type == "image":
-        return extract_query_from_image(
-            path,
-            llm_service=llm_service,
-        )
+        return extract_query_from_image(path, llm_service=llm_service)
 
-    raise QueryInputError(
-        f"Unsupported query type: {query_type}"
-    )
+    raise QueryInputError(f"Unsupported query type: {query_type}")

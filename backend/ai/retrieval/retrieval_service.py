@@ -51,37 +51,22 @@ from ai.embeddings.embedding_service import (
     embedding_service as shared_embedding_service,
 )
 
-from ai.retrieval.vector_store import (
-    VectorStoreConfig,
-    VectorStoreService,
-    vector_store_service,
-)
-
+from ai.retrieval.vector_store import (VectorStoreConfig, VectorStoreService, vector_store_service)
 
 logger = logging.getLogger(__name__)
 
-
-# ============================================================================
 # Exceptions
-# ============================================================================
-
 
 class RetrievalServiceError(Exception):
     """Base exception for retrieval-service failures."""
 
-
 class CollectionInitializationError(RetrievalServiceError):
     """Raised when the Chroma collection cannot be initialized."""
-
 
 class RetrievalError(RetrievalServiceError):
     """Raised when retrieval, indexing, or deletion fails."""
 
-
-# ============================================================================
 # Retrieval Service
-# ============================================================================
-
 
 class RetrievalService:
     """
@@ -112,16 +97,12 @@ class RetrievalService:
 
     SERVICE_NAME = "StudyGenie Retrieval Service"
 
-    # ------------------------------------------------------------------------
     # Defaults
-    # ------------------------------------------------------------------------
 
     DEFAULT_TOP_K = 10
     DEFAULT_SCORE_THRESHOLD = 0.30
 
-    # ------------------------------------------------------------------------
     # Initialization
-    # ------------------------------------------------------------------------
 
     def __init__(
         self,
@@ -145,11 +126,7 @@ class RetrievalService:
                 else shared_embedding_service
             )
 
-            self.vector_store = (
-                vector_store
-                if vector_store is not None
-                else vector_store_service
-            )
+            self.vector_store = (vector_store if vector_store is not None else vector_store_service)
 
             self.collection = self._initialize_collection()
 
@@ -163,30 +140,19 @@ class RetrievalService:
 
         # Retrieval configuration.
         self.top_k = self._safe_positive_int(
-            getattr(
-                self.vector_store,
-                "DEFAULT_TOP_K",
-                self.DEFAULT_TOP_K,
-            ),
+            getattr(self.vector_store, "DEFAULT_TOP_K", self.DEFAULT_TOP_K),
             fallback=self.DEFAULT_TOP_K,
         )
 
         self.min_relevance_score = self._clamp_unit(
-            getattr(
-                self.vector_store,
-                "DEFAULT_SCORE_THRESHOLD",
-                self.DEFAULT_SCORE_THRESHOLD,
-            ),
+            getattr(self.vector_store, "DEFAULT_SCORE_THRESHOLD", self.DEFAULT_SCORE_THRESHOLD),
             fallback=self.DEFAULT_SCORE_THRESHOLD,
         )
 
         # High-recall retrieval intentionally uses a very low threshold.
         # RAGService performs the final relevance decision.
         self.recall_min_score = self._clamp_unit(
-            os.getenv(
-                "RAG_RECALL_SCORE_THRESHOLD",
-                "0.0",
-            ),
+            os.getenv("RAG_RECALL_SCORE_THRESHOLD", "0.0"),
             fallback=0.0,
         )
 
@@ -206,15 +172,10 @@ class RetrievalService:
             self.recall_min_score,
         )
 
-    # =========================================================================
     # Utility
-    # =========================================================================
 
     @staticmethod
-    def _clamp_unit(
-        value: Any,
-        fallback: float,
-    ) -> float:
+    def _clamp_unit(value: Any, fallback: float) -> float:
         """
         Convert a value to float and clamp it to [0, 1].
         """
@@ -228,16 +189,10 @@ class RetrievalService:
         if number != number:  # NaN
             return fallback
 
-        return max(
-            0.0,
-            min(1.0, number),
-        )
+        return max(0.0, min(1.0, number))
 
     @staticmethod
-    def _safe_positive_int(
-        value: Any,
-        fallback: int,
-    ) -> int:
+    def _safe_positive_int(value: Any, fallback: int) -> int:
         """
         Convert value to a positive integer.
         """
@@ -251,32 +206,23 @@ class RetrievalService:
         return max(1, number)
 
     @staticmethod
-    def _normalize_identifier(
-        value: Any,
-        name: str,
-    ) -> str:
+    def _normalize_identifier(value: Any, name: str) -> str:
         """
         Validate and normalize an identifier.
         """
 
         if value is None:
-            raise RetrievalError(
-                f"{name} cannot be None."
-            )
+            raise RetrievalError(f"{name} cannot be None.")
 
         normalized = str(value).strip()
 
         if not normalized:
-            raise RetrievalError(
-                f"{name} cannot be empty."
-            )
+            raise RetrievalError(f"{name} cannot be empty.")
 
         return normalized
 
     @staticmethod
-    def _normalize_document(
-        document: Any,
-    ) -> str:
+    def _normalize_document(document: Any) -> str:
         """
         Validate and normalize document content.
 
@@ -284,25 +230,17 @@ class RetrievalService:
         """
 
         if not isinstance(document, str):
-            raise RetrievalError(
-                "Document must be a string."
-            )
+            raise RetrievalError("Document must be a string.")
 
         normalized = document.strip()
 
         if not normalized:
-            raise RetrievalError(
-                "Document cannot be empty."
-            )
+            raise RetrievalError("Document cannot be empty.")
 
         return normalized
 
     @staticmethod
-    def _normalize_content(
-        value: Any,
-        *,
-        field_name: str = "content",
-    ) -> str:
+    def _normalize_content(value: Any, *, field_name: str = "content") -> str:
         """
         Normalize retrieved content to a real string.
 
@@ -319,14 +257,10 @@ class RetrievalService:
             return str(value)
 
         except Exception as exc:
-            raise RetrievalError(
-                f"{field_name} could not be converted to string."
-            ) from exc
+            raise RetrievalError(f"{field_name} could not be converted to string.") from exc
 
     @staticmethod
-    def _normalize_metadata(
-        value: Any,
-    ) -> Dict[str, Any]:
+    def _normalize_metadata(value: Any) -> Dict[str, Any]:
         """
         Guarantee dictionary metadata.
         """
@@ -336,9 +270,7 @@ class RetrievalService:
 
         return {}
 
-    # =========================================================================
     # Collection
-    # =========================================================================
 
     def _initialize_collection(self) -> Any:
         """
@@ -374,9 +306,7 @@ class RetrievalService:
 
         return self.vector_store.database_path
 
-    # =========================================================================
     # Metadata Filters
-    # =========================================================================
 
     @classmethod
     def _build_where_filter(
@@ -415,9 +345,7 @@ class RetrievalService:
 
         if where is not None:
             if not isinstance(where, dict):
-                raise RetrievalError(
-                    "where must be a dictionary."
-                )
+                raise RetrievalError("where must be a dictionary.")
 
             conditions.append(dict(where))
 
@@ -425,21 +353,13 @@ class RetrievalService:
             normalized_user_id = str(user_id).strip()
 
             if normalized_user_id:
-                conditions.append(
-                    {
-                        "user_id": normalized_user_id,
-                    }
-                )
+                conditions.append({"user_id": normalized_user_id})
 
         if pdf_id is not None:
             normalized_pdf_id = str(pdf_id).strip()
 
             if normalized_pdf_id:
-                conditions.append(
-                    {
-                        "pdf_id": normalized_pdf_id,
-                    }
-                )
+                conditions.append({"pdf_id": normalized_pdf_id})
 
         if not conditions:
             return None
@@ -447,13 +367,9 @@ class RetrievalService:
         if len(conditions) == 1:
             return conditions[0]
 
-        return {
-            "$and": conditions,
-        }
+        return {"$and": conditions}
 
-    # =========================================================================
     # Service Information
-    # =========================================================================
 
     def get_service_information(self) -> Dict[str, Any]:
         """
@@ -472,15 +388,10 @@ class RetrievalService:
             "searches": self.total_searches,
         }
 
-    # =========================================================================
     # Document IDs
-    # =========================================================================
 
     @staticmethod
-    def make_document_id(
-        pdf_id: str,
-        chunk_id: str,
-    ) -> str:
+    def make_document_id(pdf_id: str, chunk_id: str) -> str:
         """
         Create a deterministic Chroma document ID.
 
@@ -493,23 +404,14 @@ class RetrievalService:
         normalized_chunk_id = str(chunk_id).strip()
 
         if not normalized_pdf_id:
-            raise RetrievalError(
-                "pdf_id is required."
-            )
+            raise RetrievalError("pdf_id is required.")
 
         if not normalized_chunk_id:
-            raise RetrievalError(
-                "chunk_id is required."
-            )
+            raise RetrievalError("chunk_id is required.")
 
-        return (
-            f"{normalized_pdf_id}:"
-            f"{normalized_chunk_id}"
-        )
+        return (f"{normalized_pdf_id}:" f"{normalized_chunk_id}")
 
-    # =========================================================================
     # Add One Document
-    # =========================================================================
 
     def add_document(
         self,
@@ -521,37 +423,23 @@ class RetrievalService:
         Generate an embedding and store one document.
         """
 
-        normalized_id = self._normalize_identifier(
-            document_id,
-            "document_id",
-        )
+        normalized_id = self._normalize_identifier(document_id, "document_id")
 
-        normalized_document = self._normalize_document(
-            document,
-        )
+        normalized_document = self._normalize_document(document)
 
         if metadata is not None and not isinstance(metadata, dict):
-            raise RetrievalError(
-                "metadata must be a dictionary."
-            )
+            raise RetrievalError("metadata must be a dictionary.")
 
         try:
-            embedding = self.embedding_service.generate_embedding(
-                normalized_document
-            )
+            embedding = self.embedding_service.generate_embedding(normalized_document)
 
             payload = {
                 "content": normalized_document,
                 "embedding": embedding,
-                "metadata": {
-                    **(metadata or {}),
-                    "document_id": normalized_id,
-                },
+                "metadata": {**(metadata or {}), "document_id": normalized_id},
             }
 
-            self.vector_store.add_documents(
-                [payload]
-            )
+            self.vector_store.add_documents([payload])
 
             self._increment_documents(1)
 
@@ -559,13 +447,9 @@ class RetrievalService:
             raise
 
         except Exception as exc:
-            raise RetrievalError(
-                f"Failed to add document '{normalized_id}': {exc}"
-            ) from exc
+            raise RetrievalError(f"Failed to add document '{normalized_id}': {exc}") from exc
 
-    # =========================================================================
     # Add Multiple Documents
-    # =========================================================================
 
     def add_documents(
         self,
@@ -578,122 +462,76 @@ class RetrievalService:
         """
 
         if not isinstance(document_ids, list):
-            raise RetrievalError(
-                "document_ids must be a list."
-            )
+            raise RetrievalError("document_ids must be a list.")
 
         if not isinstance(documents, list):
-            raise RetrievalError(
-                "documents must be a list."
-            )
+            raise RetrievalError("documents must be a list.")
 
         if len(document_ids) != len(documents):
-            raise RetrievalError(
-                "Document IDs and documents count mismatch."
-            )
+            raise RetrievalError("Document IDs and documents count mismatch.")
 
         if not document_ids:
             return
 
         if metadatas is not None:
             if not isinstance(metadatas, list):
-                raise RetrievalError(
-                    "metadatas must be a list."
-                )
+                raise RetrievalError("metadatas must be a list.")
 
             if len(metadatas) != len(documents):
-                raise RetrievalError(
-                    "Document metadata count mismatch."
-                )
+                raise RetrievalError("Document metadata count mismatch.")
 
         # Normalize IDs.
         normalized_ids = [
-            self._normalize_identifier(
-                document_id,
-                "document_id",
-            )
+            self._normalize_identifier(document_id, "document_id")
             for document_id in document_ids
         ]
 
         # Normalize documents.
-        normalized_documents = [
-            self._normalize_document(document)
-            for document in documents
-        ]
+        normalized_documents = [self._normalize_document(document) for document in documents]
 
         # Normalize metadata.
         normalized_metadatas: List[Dict[str, Any]] = []
 
         if metadatas is None:
-            normalized_metadatas = [
-                {}
-                for _ in normalized_documents
-            ]
+            normalized_metadatas = [{} for _ in normalized_documents]
 
         else:
             for metadata in metadatas:
                 if not isinstance(metadata, dict):
-                    raise RetrievalError(
-                        "Each document metadata value must be a dictionary."
-                    )
+                    raise RetrievalError("Each document metadata value must be a dictionary.")
 
-                normalized_metadatas.append(
-                    dict(metadata)
-                )
+                normalized_metadatas.append(dict(metadata))
 
         try:
-            embeddings = (
-                self.embedding_service.generate_batch_embeddings(
-                    normalized_documents
-                )
-            )
+            embeddings = (self.embedding_service.generate_batch_embeddings(normalized_documents))
 
             if len(embeddings) != len(normalized_documents):
-                raise RetrievalError(
-                    "Embedding count does not match document count."
-                )
+                raise RetrievalError("Embedding count does not match document count.")
 
             payload: List[Dict[str, Any]] = []
 
-            for index, document in enumerate(
-                normalized_documents
-            ):
+            for index, document in enumerate(normalized_documents):
                 metadata = normalized_metadatas[index]
 
                 metadata["document_id"] = normalized_ids[index]
 
                 payload.append(
-                    {
-                        "content": document,
-                        "embedding": embeddings[index],
-                        "metadata": metadata,
-                    }
+                    {"content": document, "embedding": embeddings[index], "metadata": metadata}
                 )
 
-            self.vector_store.add_documents(
-                payload
-            )
+            self.vector_store.add_documents(payload)
 
-            self._increment_documents(
-                len(payload)
-            )
+            self._increment_documents(len(payload))
 
         except RetrievalError:
             raise
 
         except Exception as exc:
-            raise RetrievalError(
-                f"Failed to store documents: {exc}"
-            ) from exc
+            raise RetrievalError(f"Failed to store documents: {exc}") from exc
 
-    # =========================================================================
     # Add PDF Chunks
-    # =========================================================================
 
-    def add_chunks(
-        self,
-        chunks: List[Dict[str, Any]],
-    ) -> None:
+    def add_chunks(self, chunks: List[Dict[str, Any]]) -> None:
         """
         Index PDF chunks.
 
@@ -716,9 +554,7 @@ class RetrievalService:
         """
 
         if not isinstance(chunks, list):
-            raise RetrievalError(
-                "chunks must be a list."
-            )
+            raise RetrievalError("chunks must be a list.")
 
         if not chunks:
             return
@@ -728,15 +564,10 @@ class RetrievalService:
         metadatas: List[Dict[str, Any]] = []
 
         for index, chunk in enumerate(chunks):
-
             if not isinstance(chunk, dict):
-                raise RetrievalError(
-                    f"Chunk at index {index} must be a dictionary."
-                )
+                raise RetrievalError(f"Chunk at index {index} must be a dictionary.")
 
-            # --------------------------------------------------------------
             # Metadata
-            # --------------------------------------------------------------
 
             metadata_value = chunk.get("metadata")
 
@@ -752,100 +583,50 @@ class RetrievalService:
                     "must be a dictionary."
                 )
 
-            # --------------------------------------------------------------
             # PDF ID
-            # --------------------------------------------------------------
 
-            pdf_id_value = (
-                metadata.get("pdf_id")
-                or chunk.get("pdf_id")
-            )
+            pdf_id_value = (metadata.get("pdf_id") or chunk.get("pdf_id"))
 
-            pdf_id = self._normalize_identifier(
-                pdf_id_value,
-                "pdf_id",
-            )
+            pdf_id = self._normalize_identifier(pdf_id_value, "pdf_id")
 
-            # --------------------------------------------------------------
             # Chunk ID
-            # --------------------------------------------------------------
 
-            chunk_id_value = (
-                metadata.get("chunk_id")
-                or chunk.get("chunk_id")
-            )
+            chunk_id_value = (metadata.get("chunk_id") or chunk.get("chunk_id"))
 
-            chunk_id = self._normalize_identifier(
-                chunk_id_value,
-                "chunk_id",
-            )
+            chunk_id = self._normalize_identifier(chunk_id_value, "chunk_id")
 
-            # --------------------------------------------------------------
             # Content
-            # --------------------------------------------------------------
 
-            content_value = (
-                chunk.get("content")
-                or chunk.get("text")
-                or chunk.get("document")
-            )
+            content_value = (chunk.get("content") or chunk.get("text") or chunk.get("document"))
 
             if not isinstance(content_value, str):
-                raise RetrievalError(
-                    f"Content for chunk '{chunk_id}' "
-                    "must be a string."
-                )
+                raise RetrievalError(f"Content for chunk '{chunk_id}' " "must be a string.")
 
             content = content_value.strip()
 
             if not content:
-                raise RetrievalError(
-                    f"Content for chunk '{chunk_id}' "
-                    "cannot be empty."
-                )
+                raise RetrievalError(f"Content for chunk '{chunk_id}' " "cannot be empty.")
 
-            # --------------------------------------------------------------
             # Normalize metadata
-            # --------------------------------------------------------------
 
             metadata["pdf_id"] = pdf_id
             metadata["chunk_id"] = chunk_id
 
-            # --------------------------------------------------------------
             # Deterministic Chroma ID
-            # --------------------------------------------------------------
 
-            document_id = self.make_document_id(
-                pdf_id,
-                chunk_id,
-            )
+            document_id = self.make_document_id(pdf_id, chunk_id)
 
-            document_ids.append(
-                document_id
-            )
+            document_ids.append(document_id)
 
-            documents.append(
-                content
-            )
+            documents.append(content)
 
-            metadatas.append(
-                metadata
-            )
+            metadatas.append(metadata)
 
-        self.add_documents(
-            document_ids=document_ids,
-            documents=documents,
-            metadatas=metadatas,
-        )
+        self.add_documents(document_ids=document_ids, documents=documents, metadatas=metadatas)
 
-        logger.info(
-            "[RAG] Indexed %d chunks.",
-            len(documents),
-        )
+        logger.info("[RAG] Indexed %d chunks.", len(documents))
 
-    # =========================================================================
     # Similarity Search
-    # =========================================================================
 
     def search(
         self,
@@ -862,32 +643,18 @@ class RetrievalService:
         """
 
         if not isinstance(query, str) or not query.strip():
-            raise RetrievalError(
-                "Query cannot be empty."
-            )
+            raise RetrievalError("Query cannot be empty.")
 
         if self.collection_count() == 0:
-            return {
-                "ids": [[]],
-                "documents": [[]],
-                "metadatas": [[]],
-                "distances": [[]],
-            }
+            return {"ids": [[]], "documents": [[]], "metadatas": [[]], "distances": [[]]}
 
         normalized_query = query.strip()
 
         try:
-            query_embedding = (
-                self.embedding_service.generate_embedding(
-                    normalized_query
-                )
-            )
+            query_embedding = (self.embedding_service.generate_embedding(normalized_query))
 
             requested_k = (
-                self._safe_positive_int(
-                    top_k,
-                    self.top_k,
-                )
+                self._safe_positive_int(top_k, self.top_k)
                 if top_k is not None
                 else self.top_k
             )
@@ -896,30 +663,20 @@ class RetrievalService:
                 query_embedding,
                 top_k=requested_k,
                 score_threshold=self.min_relevance_score,
-                where=self._build_where_filter(
-                    user_id=user_id,
-                    pdf_id=pdf_id,
-                    where=where,
-                ),
+                where=self._build_where_filter(user_id=user_id, pdf_id=pdf_id, where=where),
             )
 
             self._increment_searches()
 
-            return self._format_search_results(
-                matches
-            )
+            return self._format_search_results(matches)
 
         except RetrievalError:
             raise
 
         except Exception as exc:
-            raise RetrievalError(
-                f"Similarity search failed: {exc}"
-            ) from exc
+            raise RetrievalError(f"Similarity search failed: {exc}") from exc
 
-    # =========================================================================
     # High Recall Retrieval
-    # =========================================================================
 
     def retrieve_top_k(
         self,
@@ -940,9 +697,7 @@ class RetrievalService:
         """
 
         if not isinstance(query, str) or not query.strip():
-            raise RetrievalError(
-                "Query cannot be empty."
-            )
+            raise RetrievalError("Query cannot be empty.")
 
         if self.collection_count() == 0:
             return []
@@ -950,38 +705,21 @@ class RetrievalService:
         normalized_query = query.strip()
 
         try:
-            # --------------------------------------------------------------
             # Query embedding
-            # --------------------------------------------------------------
 
             started = time.perf_counter()
 
-            query_embedding = (
-                self.embedding_service.generate_embedding(
-                    normalized_query
-                )
-            )
+            query_embedding = (self.embedding_service.generate_embedding(normalized_query))
 
             if timings is not None:
-                timings["embedding_ms"] = round(
-                    (
-                        time.perf_counter() - started
-                    )
-                    * 1000,
-                    2,
-                )
+                timings["embedding_ms"] = round((time.perf_counter() - started) * 1000, 2)
 
-            # --------------------------------------------------------------
             # Chroma search
-            # --------------------------------------------------------------
 
             started = time.perf_counter()
 
             requested_k = (
-                self._safe_positive_int(
-                    top_k,
-                    self.top_k,
-                )
+                self._safe_positive_int(top_k, self.top_k)
                 if top_k is not None
                 else self.top_k
             )
@@ -990,48 +728,27 @@ class RetrievalService:
                 query_embedding,
                 top_k=requested_k,
                 score_threshold=self.recall_min_score,
-                where=self._build_where_filter(
-                    user_id=user_id,
-                    pdf_id=pdf_id,
-                    where=where,
-                ),
+                where=self._build_where_filter(user_id=user_id, pdf_id=pdf_id, where=where),
             )
 
             if timings is not None:
-                timings["chroma_ms"] = round(
-                    (
-                        time.perf_counter() - started
-                    )
-                    * 1000,
-                    2,
-                )
+                timings["chroma_ms"] = round((time.perf_counter() - started) * 1000, 2)
 
             self._increment_searches()
 
-            # --------------------------------------------------------------
             # Normalize results
-            # --------------------------------------------------------------
 
-            return self._normalize_retrieval_results(
-                matches
-            )
+            return self._normalize_retrieval_results(matches)
 
         except RetrievalError:
             raise
 
         except Exception as exc:
-            raise RetrievalError(
-                f"Retrieval failed: {exc}"
-            ) from exc
+            raise RetrievalError(f"Retrieval failed: {exc}") from exc
 
-    # =========================================================================
     # Result Formatting
-    # =========================================================================
 
-    def _format_search_results(
-        self,
-        matches: Any,
-    ) -> Dict[str, Any]:
+    def _format_search_results(self, matches: Any) -> Dict[str, Any]:
         """
         Convert VectorStoreService results into the legacy Chroma-like format.
         """
@@ -1045,40 +762,25 @@ class RetrievalService:
         distances: List[float] = []
 
         for item in matches:
-
             if not isinstance(item, dict):
                 continue
 
             item_id = item.get("id")
 
             if item_id is not None:
-                ids.append(
-                    str(item_id)
-                )
+                ids.append(str(item_id))
 
-            documents.append(
-                self._normalize_content(
-                    item.get("content", "")
-                )
-            )
+            documents.append(self._normalize_content(item.get("content", "")))
 
-            metadatas.append(
-                self._normalize_metadata(
-                    item.get("metadata", {})
-                )
-            )
+            metadatas.append(self._normalize_metadata(item.get("metadata", {})))
 
             try:
-                score = float(
-                    item.get("score", 0.0)
-                )
+                score = float(item.get("score", 0.0))
 
             except (TypeError, ValueError):
                 score = 0.0
 
-            distances.append(
-                1.0 - score
-            )
+            distances.append(1.0 - score)
 
         return {
             "ids": [ids],
@@ -1087,10 +789,7 @@ class RetrievalService:
             "distances": [distances],
         }
 
-    def _normalize_retrieval_results(
-        self,
-        matches: Any,
-    ) -> List[Dict[str, Any]]:
+    def _normalize_retrieval_results(self, matches: Any) -> List[Dict[str, Any]]:
         """
         Normalize VectorStoreService results into application-level records.
         """
@@ -1101,22 +800,15 @@ class RetrievalService:
         results: List[Dict[str, Any]] = []
 
         for item in matches:
-
             if not isinstance(item, dict):
                 continue
 
-            content = self._normalize_content(
-                item.get("content", "")
-            )
+            content = self._normalize_content(item.get("content", ""))
 
-            metadata = self._normalize_metadata(
-                item.get("metadata", {})
-            )
+            metadata = self._normalize_metadata(item.get("metadata", {}))
 
             try:
-                score = float(
-                    item.get("score", 0.0)
-                )
+                score = float(item.get("score", 0.0))
 
             except (TypeError, ValueError):
                 score = 0.0
@@ -1193,9 +885,7 @@ class RetrievalService:
         matches.sort(key=lambda item: item["score"], reverse=True)
         return matches[:max(1, int(limit))]
 
-    # =========================================================================
     # Exact Chunk Retrieval
-    # =========================================================================
 
     def fetch_by_chunk_ids(
         self,
@@ -1222,15 +912,10 @@ class RetrievalService:
         """
 
         try:
-            normalized_pdf_id = self._normalize_identifier(
-                pdf_id,
-                "pdf_id",
-            )
+            normalized_pdf_id = self._normalize_identifier(pdf_id, "pdf_id")
 
         except RetrievalError:
-            logger.warning(
-                "[RAG] fetch_by_chunk_ids: invalid pdf_id."
-            )
+            logger.warning("[RAG] fetch_by_chunk_ids: invalid pdf_id.")
             return []
 
         if not isinstance(chunk_ids, list):
@@ -1239,18 +924,13 @@ class RetrievalService:
         normalized_chunk_ids: List[str] = []
 
         for chunk_id in chunk_ids:
-
             if chunk_id is None:
                 continue
 
-            normalized = str(
-                chunk_id
-            ).strip()
+            normalized = str(chunk_id).strip()
 
             if normalized:
-                normalized_chunk_ids.append(
-                    normalized
-                )
+                normalized_chunk_ids.append(normalized)
 
         if not normalized_chunk_ids:
             return []
@@ -1258,59 +938,34 @@ class RetrievalService:
         normalized_user_id: Optional[str] = None
 
         if user_id is not None:
-            normalized_user_id = str(
-                user_id
-            ).strip()
+            normalized_user_id = str(user_id).strip()
 
             if not normalized_user_id:
                 normalized_user_id = None
 
         conditions: List[Dict[str, Any]] = [
-            {
-                "pdf_id": normalized_pdf_id,
-            },
-            {
-                "chunk_id": {
-                    "$in": normalized_chunk_ids,
-                }
-            },
+            {"pdf_id": normalized_pdf_id},
+            {"chunk_id": {"$in": normalized_chunk_ids}},
         ]
 
         if normalized_user_id:
-            conditions.append(
-                {
-                    "user_id": normalized_user_id,
-                }
-            )
+            conditions.append({"user_id": normalized_user_id})
 
-        where_filter = {
-            "$and": conditions,
-        }
+        where_filter = {"$and": conditions}
 
         try:
             result = (
                 self.vector_store
                 .collection
-                .get(
-                    where=where_filter,
-                    include=[
-                        "documents",
-                        "metadatas",
-                    ],
-                )
+                .get(where=where_filter, include=["documents", "metadatas"])
             )
 
         except Exception as exc:
-            logger.warning(
-                "[RAG] fetch_by_chunk_ids failed: %s",
-                exc,
-            )
+            logger.warning("[RAG] fetch_by_chunk_ids failed: %s", exc)
             return []
 
         if not isinstance(result, dict):
-            logger.warning(
-                "[RAG] Chroma returned an invalid get() result."
-            )
+            logger.warning("[RAG] Chroma returned an invalid get() result.")
             return []
 
         ids = result.get("ids") or []
@@ -1320,20 +975,15 @@ class RetrievalService:
         results: List[Dict[str, Any]] = []
 
         for index, item_id in enumerate(ids):
-
             document = ""
 
             if index < len(documents):
-                document = self._normalize_content(
-                    documents[index]
-                )
+                document = self._normalize_content(documents[index])
 
             metadata: Dict[str, Any] = {}
 
             if index < len(metadatas):
-                metadata = self._normalize_metadata(
-                    metadatas[index]
-                )
+                metadata = self._normalize_metadata(metadatas[index])
 
             results.append(
                 {
@@ -1346,16 +996,11 @@ class RetrievalService:
                 }
             )
 
-        logger.debug(
-            "[RAG] fetch_by_chunk_ids returned=%d",
-            len(results),
-        )
+        logger.debug("[RAG] fetch_by_chunk_ids returned=%d", len(results))
 
         return results
 
-    # =========================================================================
     # Warmup
-    # =========================================================================
 
     def warmup(self) -> bool:
         """
@@ -1365,69 +1010,42 @@ class RetrievalService:
         """
 
         try:
-            return bool(
-                self.embedding_service.warmup()
-            )
+            return bool(self.embedding_service.warmup())
 
         except Exception:
-            logger.exception(
-                "[RAG] Embedding warmup failed."
-            )
+            logger.exception("[RAG] Embedding warmup failed.")
             return False
 
-    # =========================================================================
     # Delete One Document
-    # =========================================================================
 
-    def delete_document(
-        self,
-        document_id: str,
-    ) -> None:
+    def delete_document(self, document_id: str) -> None:
         """
         Delete one Chroma document by deterministic ID.
         """
 
-        normalized_id = self._normalize_identifier(
-            document_id,
-            "document_id",
-        )
+        normalized_id = self._normalize_identifier(document_id, "document_id")
 
         try:
-            self.vector_store.collection.delete(
-                ids=[normalized_id]
-            )
+            self.vector_store.collection.delete(ids=[normalized_id])
 
         except Exception as exc:
-            raise RetrievalError(
-                f"Failed to delete document: {exc}"
-            ) from exc
+            raise RetrievalError(f"Failed to delete document: {exc}") from exc
 
-    # =========================================================================
     # Delete PDF
-    # =========================================================================
 
-    def delete_by_pdf(
-        self,
-        pdf_id: str,
-        user_id: Optional[str] = None,
-    ) -> int:
+    def delete_by_pdf(self, pdf_id: str, user_id: Optional[str] = None) -> int:
         """
         Delete all vectors belonging to a PDF.
 
         If user_id is supplied, deletion is scoped to that user.
         """
 
-        normalized_pdf_id = self._normalize_identifier(
-            pdf_id,
-            "pdf_id",
-        )
+        normalized_pdf_id = self._normalize_identifier(pdf_id, "pdf_id")
 
         normalized_user_id = None
 
         if user_id is not None:
-            normalized_user_id = str(
-                user_id
-            ).strip()
+            normalized_user_id = str(user_id).strip()
 
             if not normalized_user_id:
                 normalized_user_id = None
@@ -1435,58 +1053,30 @@ class RetrievalService:
         try:
             collection = self.vector_store.collection
 
-            before = int(
-                collection.count()
-            )
+            before = int(collection.count())
 
             if normalized_user_id:
-
                 where_filter = {
-                    "$and": [
-                        {
-                            "pdf_id": normalized_pdf_id,
-                        },
-                        {
-                            "user_id": normalized_user_id,
-                        },
-                    ]
+                    "$and": [{"pdf_id": normalized_pdf_id}, {"user_id": normalized_user_id}]
                 }
 
             else:
+                where_filter = {"pdf_id": normalized_pdf_id}
 
-                where_filter = {
-                    "pdf_id": normalized_pdf_id,
-                }
+            collection.delete(where=where_filter)
 
-            collection.delete(
-                where=where_filter
-            )
+            after = int(collection.count())
 
-            after = int(
-                collection.count()
-            )
+            deleted = max(0, before - after)
 
-            deleted = max(
-                0,
-                before - after,
-            )
-
-            logger.info(
-                "[RAG] Deleted %d vectors for pdf_id=%s",
-                deleted,
-                normalized_pdf_id,
-            )
+            logger.info("[RAG] Deleted %d vectors for pdf_id=%s", deleted, normalized_pdf_id)
 
             return deleted
 
         except Exception as exc:
-            raise RetrievalError(
-                f"Failed to delete PDF vectors: {exc}"
-            ) from exc
+            raise RetrievalError(f"Failed to delete PDF vectors: {exc}") from exc
 
-    # =========================================================================
     # Count
-    # =========================================================================
 
     def collection_count(self) -> int:
         """
@@ -1494,20 +1084,12 @@ class RetrievalService:
         """
 
         try:
-            return int(
-                self.vector_store
-                .collection
-                .count()
-            )
+            return int(self.vector_store.collection.count())
 
         except Exception as exc:
-            raise RetrievalError(
-                f"Failed to count collection: {exc}"
-            ) from exc
+            raise RetrievalError(f"Failed to count collection: {exc}") from exc
 
-    # =========================================================================
     # Clear Collection
-    # =========================================================================
 
     def clear_collection(self) -> None:
         """
@@ -1521,13 +1103,9 @@ class RetrievalService:
                 self.total_documents = 0
 
         except Exception as exc:
-            raise RetrievalError(
-                f"Failed to clear collection: {exc}"
-            ) from exc
+            raise RetrievalError(f"Failed to clear collection: {exc}") from exc
 
-    # =========================================================================
     # Health Check
-    # =========================================================================
 
     def health_check(self) -> bool:
         """
@@ -1535,19 +1113,13 @@ class RetrievalService:
         """
 
         try:
-            return bool(
-                self.vector_store.health_check()
-            )
+            return bool(self.vector_store.health_check())
 
         except Exception:
-            logger.exception(
-                "[RAG] Retrieval health check failed."
-            )
+            logger.exception("[RAG] Retrieval health check failed.")
             return False
 
-    # =========================================================================
     # Runtime Statistics
-    # =========================================================================
 
     def get_statistics(self) -> Dict[str, int]:
         """
@@ -1560,19 +1132,13 @@ class RetrievalService:
                 "total_searches": self.total_searches,
             }
 
-    def _increment_documents(
-        self,
-        count: int,
-    ) -> None:
+    def _increment_documents(self, count: int) -> None:
         """
         Safely increment document counter.
         """
 
         with self._statistics_lock:
-            self.total_documents += max(
-                0,
-                int(count),
-            )
+            self.total_documents += max(0, int(count))
 
     def _increment_searches(self) -> None:
         """
@@ -1582,9 +1148,7 @@ class RetrievalService:
         with self._statistics_lock:
             self.total_searches += 1
 
-    # =========================================================================
     # Close
-    # =========================================================================
 
     def close(self) -> None:
         """
@@ -1595,9 +1159,6 @@ class RetrievalService:
 
         return None
 
-
-# ============================================================================
 # Shared Retrieval Service
-# ============================================================================
 
 retrieval_service = RetrievalService()

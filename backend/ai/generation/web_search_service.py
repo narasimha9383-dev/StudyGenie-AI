@@ -31,14 +31,9 @@ from typing import Any, Dict, List, Optional
 
 from ai.core.logger import get_logger
 
-
 logger = get_logger("StudyGenie.AI.search")
 
-
-# ============================================================
 # Result Models
-# ============================================================
-
 
 @dataclass(frozen=True)
 class SearchResult:
@@ -50,7 +45,6 @@ class SearchResult:
     snippet: str
     url: str
     source: str = "ONLINE_SEARCH"
-
 
 @dataclass(frozen=True)
 class ImageSearchResult:
@@ -64,11 +58,7 @@ class ImageSearchResult:
     thumbnail_url: str = ""
     source: str = "ONLINE_SEARCH_IMAGE"
 
-
-# ============================================================
 # Configuration
-# ============================================================
-
 
 class WebSearchConfig:
     """
@@ -76,25 +66,13 @@ class WebSearchConfig:
     """
 
     def __init__(self) -> None:
-        self.enabled = self._read_bool(
-            "ALLOW_ONLINE_SEARCH",
-            default=False,
-        )
+        self.enabled = self._read_bool("ALLOW_ONLINE_SEARCH", default=False)
 
-        self.provider = os.getenv(
-            "ONLINE_SEARCH_PROVIDER",
-            "",
-        ).strip()
+        self.provider = os.getenv("ONLINE_SEARCH_PROVIDER", "").strip()
 
-        self.api_key = os.getenv(
-            "ONLINE_SEARCH_API_KEY",
-            "",
-        ).strip()
+        self.api_key = os.getenv("ONLINE_SEARCH_API_KEY", "").strip()
 
-        self.default_max_results = self._read_positive_int(
-            "ONLINE_SEARCH_MAX_RESULTS",
-            default=5,
-        )
+        self.default_max_results = self._read_positive_int("ONLINE_SEARCH_MAX_RESULTS", default=5)
 
         self.default_max_images = self._read_positive_int(
             "ONLINE_IMAGE_SEARCH_MAX_RESULTS",
@@ -102,46 +80,21 @@ class WebSearchConfig:
         )
 
     @staticmethod
-    def _read_bool(
-        name: str,
-        default: bool,
-    ) -> bool:
-
+    def _read_bool(name: str, default: bool) -> bool:
         value = os.getenv(name)
 
         if value is None:
             return default
 
-        return value.strip().lower() in {
-            "1",
-            "true",
-            "yes",
-            "on",
-        }
+        return value.strip().lower() in {"1", "true", "yes", "on"}
 
     @staticmethod
-    def _read_positive_int(
-        name: str,
-        default: int,
-    ) -> int:
-
+    def _read_positive_int(name: str, default: int) -> int:
         try:
-            return max(
-                1,
-                int(
-                    os.getenv(
-                        name,
-                        str(default),
-                    )
-                ),
-            )
+            return max(1, int(os.getenv(name, str(default))))
 
         except (TypeError, ValueError):
-            logger.warning(
-                "Invalid %s. Using %s.",
-                name,
-                default,
-            )
+            logger.warning("Invalid %s. Using %s.", name, default)
 
             return default
 
@@ -152,17 +105,9 @@ class WebSearchConfig:
         and a provider is configured.
         """
 
-        return bool(
-            self.enabled
-            and self.provider
-            and self.api_key
-        )
+        return bool(self.enabled and self.provider and self.api_key)
 
-
-# ============================================================
 # Web Search Service
-# ============================================================
-
 
 class WebSearchService:
     """
@@ -184,15 +129,8 @@ class WebSearchService:
     SOURCE_TEXT = "ONLINE_SEARCH"
     SOURCE_IMAGE = "ONLINE_SEARCH_IMAGE"
 
-    def __init__(
-        self,
-        config: Optional[WebSearchConfig] = None,
-    ) -> None:
-
-        self.config = (
-            config
-            or WebSearchConfig()
-        )
+    def __init__(self, config: Optional[WebSearchConfig] = None) -> None:
+        self.config = (config or WebSearchConfig())
 
         logger.info(
             "[SEARCH] configured enabled=%s provider=%s available=%s",
@@ -201,9 +139,7 @@ class WebSearchService:
             self.config.available,
         )
 
-    # ========================================================
     # Availability
-    # ========================================================
 
     def is_enabled(self) -> bool:
         """
@@ -219,15 +155,9 @@ class WebSearchService:
 
         return self.config.available
 
-    # ========================================================
     # Text Search
-    # ========================================================
 
-    def search(
-        self,
-        query: str,
-        max_results: Optional[int] = None,
-    ) -> List[Dict[str, Any]]:
+    def search(self, query: str, max_results: Optional[int] = None) -> List[Dict[str, Any]]:
         """
         Search the web for text results.
 
@@ -252,33 +182,19 @@ class WebSearchService:
             return []
 
         if not self.config.enabled:
-
-            logger.info(
-                "[SEARCH] text search disabled"
-            )
+            logger.info("[SEARCH] text search disabled")
 
             return []
 
         if not self.config.available:
-
-            logger.info(
-                "[SEARCH] enabled but provider unavailable"
-            )
+            logger.info("[SEARCH] enabled but provider unavailable")
 
             return []
 
-        limit = (
-            max_results
-            if max_results is not None
-            else self.config.default_max_results
-        )
+        limit = (max_results if max_results is not None else self.config.default_max_results)
 
-        limit = max(
-            1,
-            int(limit),
-        )
+        limit = max(1, int(limit))
 
-        # ----------------------------------------------------
         # Provider implementation goes here.
         #
         # Example future flow:
@@ -289,7 +205,6 @@ class WebSearchService:
         # )
         #
         # return self._normalize_results(provider_results)
-        # ----------------------------------------------------
 
         logger.warning(
             "[SEARCH] provider=%s is configured but not implemented",
@@ -298,15 +213,9 @@ class WebSearchService:
 
         return []
 
-    # ========================================================
     # Image Search
-    # ========================================================
 
-    def search_images(
-        self,
-        query: str,
-        max_results: Optional[int] = None,
-    ) -> List[Dict[str, Any]]:
+    def search_images(self, query: str, max_results: Optional[int] = None) -> List[Dict[str, Any]]:
         """
         Search for images related to the query.
 
@@ -331,35 +240,20 @@ class WebSearchService:
             return []
 
         if not self.config.enabled:
-
-            logger.info(
-                "[SEARCH] image search disabled"
-            )
+            logger.info("[SEARCH] image search disabled")
 
             return []
 
         if not self.config.available:
-
-            logger.info(
-                "[SEARCH] image search unavailable"
-            )
+            logger.info("[SEARCH] image search unavailable")
 
             return []
 
-        limit = (
-            max_results
-            if max_results is not None
-            else self.config.default_max_images
-        )
+        limit = (max_results if max_results is not None else self.config.default_max_images)
 
-        limit = max(
-            1,
-            int(limit),
-        )
+        limit = max(1, int(limit))
 
-        # ----------------------------------------------------
         # Future image provider implementation.
-        # ----------------------------------------------------
 
         logger.warning(
             "[SEARCH] image provider=%s is configured but not implemented",
@@ -368,14 +262,10 @@ class WebSearchService:
 
         return []
 
-    # ========================================================
     # Query Validation
-    # ========================================================
 
     @staticmethod
-    def _validate_query(
-        query: Any,
-    ) -> str:
+    def _validate_query(query: Any) -> str:
         """
         Normalize a search query.
 
@@ -383,34 +273,23 @@ class WebSearchService:
         of crashing the RAG pipeline.
         """
 
-        if not isinstance(
-            query,
-            str,
-        ):
-            logger.warning(
-                "[SEARCH] invalid query type"
-            )
+        if not isinstance(query, str):
+            logger.warning("[SEARCH] invalid query type")
 
             return ""
 
         query = query.strip()
 
         if not query:
-            logger.warning(
-                "[SEARCH] empty search query"
-            )
+            logger.warning("[SEARCH] empty search query")
 
             return ""
 
         return query
 
-    # ========================================================
     # Status
-    # ========================================================
 
-    def get_service_information(
-        self,
-    ) -> Dict[str, Any]:
+    def get_service_information(self) -> Dict[str, Any]:
         """
         Return service configuration/status.
         """
@@ -425,9 +304,7 @@ class WebSearchService:
             "implemented": False,
         }
 
-    # ========================================================
     # Health
-    # ========================================================
 
     def health_check(self) -> bool:
         """
@@ -441,9 +318,6 @@ class WebSearchService:
 
         return self.config.available
 
-
-# ============================================================
 # Shared Service
-# ============================================================
 
 web_search_service = WebSearchService()

@@ -1,4 +1,4 @@
-import { useContext, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   Bell,
@@ -9,13 +9,13 @@ import {
   FileText,
   Globe,
   Lock,
-  Moon,
   Pencil,
   Settings as SettingsIcon,
   Sparkles,
   UserRound,
   Zap,
 } from "lucide-react";
+import api from "../api/axios";
 import { AuthContext } from "../context/AuthContext";
 
 const tabs = ["General", "AI Preferences", "Study Preferences", "Content & Sources", "Account", "Privacy & Security", "Notifications", "Appearance"];
@@ -41,6 +41,49 @@ export default function Settings() {
   const [formulas, setFormulas] = useState(true);
   const [examples, setExamples] = useState(true);
   const [summary, setSummary] = useState(true);
+  const [healthInfo, setHealthInfo] = useState({ llm_provider: "qwen", llm_model: "Qwen/Qwen3.5-0.8B" });
+  const [exportStatus, setExportStatus] = useState("");
+
+  useEffect(() => {
+    let mounted = true;
+    api.get("/health")
+      .then(({ data }) => {
+        if (mounted && data) {
+          setHealthInfo({
+            llm_provider: data.llm_provider || "qwen",
+            llm_model: data.llm_model || "Qwen/Qwen3.5-0.8B",
+          });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const exportNotes = async () => {
+    setExportStatus("Exporting…");
+    try {
+      const { data } = await api.get("/notes");
+      const blob = new Blob([JSON.stringify(data.notes || [], null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "studygenie-notes-export.json";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      setExportStatus("Exported");
+    } catch {
+      setExportStatus("Export failed");
+    }
+  };
+
+  const providerLabel = {
+    local: "Qwen (Local Python)",
+    qwen: "Qwen (Local Python)",
+  }[healthInfo.llm_provider] || healthInfo.llm_provider;
 
   return <section className="mx-auto max-w-7xl pb-10">
     <div className="mb-6 flex items-center gap-4"><div className="grid h-12 w-12 place-items-center rounded-2xl border border-[#39ff14]/30 bg-[#39ff14]/10 text-[#65ff45]"><SettingsIcon size={25} /></div><div><h1 className="text-3xl font-semibold text-white">Settings</h1><p className="text-sm text-zinc-400">Customize your StudyGenie AI experience</p></div></div>
@@ -63,8 +106,8 @@ export default function Settings() {
         <div className="rounded-2xl border border-white/10 bg-[#0d1110] p-5">
           <h2 className="mb-2 text-lg font-semibold text-white">AI Preferences</h2>
           <p className="mb-2 text-xs text-zinc-500">The AI provider is configured securely by the backend.</p>
-          <SettingRow icon={Sparkles} title="AI Provider" description="Configured generation provider"><span className="rounded-lg border border-[#39ff14]/25 bg-[#39ff14]/10 px-3 py-2 text-sm text-[#65ff45]">OpenRouter</span></SettingRow>
-          <SettingRow icon={Zap} title="Generation Model" description="Used for notes, quizzes, and AI answers"><span className="rounded-lg border border-white/10 bg-white/[.03] px-3 py-2 text-sm text-zinc-200">openrouter/free</span></SettingRow>
+          <SettingRow icon={Sparkles} title="AI Provider" description="Configured generation provider"><span className="rounded-lg border border-[#39ff14]/25 bg-[#39ff14]/10 px-3 py-2 text-sm text-[#65ff45]">{providerLabel}</span></SettingRow>
+          <SettingRow icon={Zap} title="Generation Model" description="Used for notes, quizzes, and AI answers"><span className="rounded-lg border border-white/10 bg-white/[.03] px-3 py-2 text-sm text-zinc-200">{healthInfo.llm_model}</span></SettingRow>
           <SettingRow icon={Lock} title="API Key" description="Never displayed in the frontend"><span className="text-xs text-zinc-500">Managed securely in backend/.env</span></SettingRow>
         </div>
 
@@ -86,10 +129,10 @@ export default function Settings() {
       </div>
 
       <aside className="space-y-6">
-        <div className="rounded-2xl border border-white/10 bg-[#0d1110] p-5"><h2 className="mb-4 flex items-center gap-2 font-semibold text-white"><UserRound size={19} className="text-[#65ff45]" />Your Study Profile</h2><div className="space-y-3 text-sm"><div className="flex justify-between gap-4 text-zinc-400"><span>Name</span><span className="text-right text-zinc-200">{user?.name || "Student"}</span></div><div className="flex justify-between gap-4 text-zinc-400"><span>AI Model</span><span className="text-right text-[#65ff45]">openrouter/free</span></div></div><Link to="/profile" className="mt-5 flex items-center justify-center gap-2 rounded-xl border border-[#39ff14]/40 px-3 py-2 text-sm text-[#65ff45] hover:bg-[#39ff14]/10"><Pencil size={15} />Edit Profile</Link></div>
+        <div className="rounded-2xl border border-white/10 bg-[#0d1110] p-5"><h2 className="mb-4 flex items-center gap-2 font-semibold text-white"><UserRound size={19} className="text-[#65ff45]" />Your Study Profile</h2><div className="space-y-3 text-sm"><div className="flex justify-between gap-4 text-zinc-400"><span>Name</span><span className="text-right text-zinc-200">{user?.name || "Student"}</span></div><div className="flex justify-between gap-4 text-zinc-400"><span>AI Model</span><span className="text-right text-[#65ff45]">{healthInfo.llm_model}</span></div></div><Link to="/profile" className="mt-5 flex items-center justify-center gap-2 rounded-xl border border-[#39ff14]/40 px-3 py-2 text-sm text-[#65ff45] hover:bg-[#39ff14]/10"><Pencil size={15} />Edit Profile</Link></div>
         <div className="rounded-2xl border border-white/10 bg-[#0d1110] p-5"><h2 className="mb-4 flex items-center gap-2 font-semibold text-white"><Lock size={19} className="text-[#65ff45]" />Privacy & Security</h2><p className="text-sm leading-6 text-zinc-400">Your API key and provider configuration stay on the backend and are never sent to the browser.</p></div>
-        <div className="rounded-2xl border border-white/10 bg-[#0d1110] p-5"><h2 className="mb-4 flex items-center gap-2 font-semibold text-white"><Download size={19} className="text-[#65ff45]" />Data & Export</h2><button type="button" className="flex w-full items-center justify-between border-b border-white/[.07] py-3 text-sm text-zinc-300 hover:text-white">Export All Notes <Download size={15} /></button><button type="button" className="flex w-full items-center justify-between py-3 text-sm text-zinc-300 hover:text-white">Manage Storage <ChevronDown size={15} /></button></div>
-        <div className="rounded-2xl border border-[#39ff14]/25 bg-[#39ff14]/[.04] p-5"><h2 className="mb-2 flex items-center gap-2 font-semibold text-white"><Bell size={18} className="text-[#65ff45]" />AI generation status</h2><p className="text-sm leading-6 text-zinc-400">Using OpenRouter free routing. Availability and rate limits are controlled by the provider.</p></div>
+        <div className="rounded-2xl border border-white/10 bg-[#0d1110] p-5"><h2 className="mb-4 flex items-center gap-2 font-semibold text-white"><Download size={19} className="text-[#65ff45]" />Data & Export</h2><button type="button" onClick={exportNotes} className="flex w-full items-center justify-between border-b border-white/[.07] py-3 text-sm text-zinc-300 hover:text-white"><span>{exportStatus || "Export All Notes"}</span><Download size={15} /></button><Link to="/library" className="flex w-full items-center justify-between py-3 text-sm text-zinc-300 hover:text-white">Manage Storage <ChevronDown size={15} /></Link></div>
+        <div className="rounded-2xl border border-[#39ff14]/25 bg-[#39ff14]/[.04] p-5"><h2 className="mb-2 flex items-center gap-2 font-semibold text-white"><Bell size={18} className="text-[#65ff45]" />AI generation status</h2><p className="text-sm leading-6 text-zinc-400">Active provider: {providerLabel} ({healthInfo.llm_model}). Availability and rate limits depend on backend configuration.</p></div>
       </aside>
     </div>
   </section>;

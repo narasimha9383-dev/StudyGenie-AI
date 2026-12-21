@@ -9,8 +9,11 @@ const browserGlobals = {
   URL: "readonly",
   Event: "readonly",
   alert: "readonly",
+  Blob: "readonly",
   setTimeout: "readonly",
   clearTimeout: "readonly",
+  setInterval: "readonly",
+  clearInterval: "readonly",
   console: "readonly",
 };
 

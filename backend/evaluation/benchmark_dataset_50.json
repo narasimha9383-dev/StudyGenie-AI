@@ -1,0 +1,402 @@
+[
+  {
+    "id": "F01",
+    "category": "factual",
+    "pdf_id": "6a81e047ab2a7860a3ed4eef",
+    "user_id": "6a7d7d7044a7e372c0eb9137",
+    "question": "What is an array and what is its indexed access time complexity?",
+    "expected_keywords": ["contiguous memory", "O(1)"]
+  },
+  {
+    "id": "F02",
+    "category": "factual",
+    "pdf_id": "6a81e047ab2a7860a3ed4eef",
+    "user_id": "6a7d7d7044a7e372c0eb9137",
+    "question": "What principle does a stack follow?",
+    "expected_keywords": ["LIFO", "Last In, First Out"]
+  },
+  {
+    "id": "F03",
+    "category": "factual",
+    "pdf_id": "6a81e047ab2a7860a3ed4eef",
+    "user_id": "6a7d7d7044a7e372c0eb9137",
+    "question": "What principle does a queue follow and what are its main operations?",
+    "expected_keywords": ["FIFO", "enqueue", "dequeue"]
+  },
+  {
+    "id": "F04",
+    "category": "factual",
+    "pdf_id": "6a81e047ab2a7860a3ed4eef",
+    "user_id": "6a7d7d7044a7e372c0eb9137",
+    "question": "What is the average time complexity of insertion, deletion, and lookup in hashing?",
+    "expected_keywords": ["O(1)", "average", "lookup"]
+  },
+  {
+    "id": "F05",
+    "category": "factual",
+    "pdf_id": "6a81e047ab2a7860a3ed4eef",
+    "user_id": "6a7d7d7044a7e372c0eb9137",
+    "question": "What is the average and worst-case time complexity of Bubble Sort?",
+    "expected_keywords": ["Bubble Sort", "O(n²)", "worst"]
+  },
+  {
+    "id": "F06",
+    "category": "factual",
+    "pdf_id": "6a81e047ab2a7860a3ed4eef",
+    "user_id": "6a7d7d7044a7e372c0eb9137",
+    "question": "How does Linear Search operate and what is its time complexity?",
+    "expected_keywords": ["sequentially", "O(n)"]
+  },
+  {
+    "id": "F07",
+    "category": "factual",
+    "pdf_id": "6a81e047ab2a7860a3ed4eef",
+    "user_id": "6a7d7d7044a7e372c0eb9137",
+    "question": "What does each node in a Singly Linked List contain?",
+    "expected_keywords": ["node", "data", "reference", "next"]
+  },
+  {
+    "id": "F08",
+    "category": "factual",
+    "pdf_id": "6a81e047ab2a7860a3ed4eef",
+    "user_id": "6a7d7d7044a7e372c0eb9137",
+    "question": "In a Binary Search Tree (BST), how do values in the left subtree compare to the root?",
+    "expected_keywords": ["BST", "left subtree", "smaller"]
+  },
+  {
+    "id": "F09",
+    "category": "factual",
+    "pdf_id": "6a81e047ab2a7860a3ed4eef",
+    "user_id": "6a7d7d7044a7e372c0eb9137",
+    "question": "What element does a Min Heap keep at its root?",
+    "expected_keywords": ["Min Heap", "smallest", "root"]
+  },
+  {
+    "id": "F10",
+    "category": "factual",
+    "pdf_id": "6a81e047ab2a7860a3ed4eef",
+    "user_id": "6a7d7d7044a7e372c0eb9137",
+    "question": "What components make up a Graph data structure?",
+    "expected_keywords": ["vertices", "nodes", "edges"]
+  },
+  {
+    "id": "F11",
+    "category": "factual",
+    "pdf_id": "6a81e047ab2a7860a3ed4eef",
+    "user_id": "6a7d7d7044a7e372c0eb9137",
+    "question": "Name classic backtracking problems mentioned in the notes.",
+    "expected_keywords": ["N-Queens", "Sudoku", "subsets", "permutations"]
+  },
+  {
+    "id": "F12",
+    "category": "factual",
+    "pdf_id": "6a81e047ab2a7860a3ed4eef",
+    "user_id": "6a7d7d7044a7e372c0eb9137",
+    "question": "What problem types does Dynamic Programming solve?",
+    "expected_keywords": ["overlapping", "subproblems"]
+  },
+  {
+    "id": "F13",
+    "category": "factual",
+    "pdf_id": "6a81e047ab2a7860a3ed4eef",
+    "user_id": "6a7d7d7044a7e372c0eb9137",
+    "question": "How does Divide and Conquer solve a computational problem?",
+    "expected_keywords": ["splits", "subproblems", "solves", "combines"]
+  },
+  {
+    "id": "F14",
+    "category": "factual",
+    "pdf_id": "6a81e047ab2a7860a3ed4eef",
+    "user_id": "6a7d7d7044a7e372c0eb9137",
+    "question": "What strategy do greedy algorithms follow at each step?",
+    "expected_keywords": ["greedy", "local choice", "best"]
+  },
+  {
+    "id": "F15",
+    "category": "factual",
+    "pdf_id": "6a78750d3895f61e00bd7631",
+    "user_id": "6a722ca28c153fd155bd96f0",
+    "question": "What are the two adversarial components in a GAN?",
+    "expected_keywords": ["generator", "discriminator"]
+  },
+  {
+    "id": "F16",
+    "category": "factual",
+    "pdf_id": "6a78750d3895f61e00bd7631",
+    "user_id": "6a722ca28c153fd155bd96f0",
+    "question": "What does the discriminator in a GAN try to do?",
+    "expected_keywords": ["spot", "fakes", "classifies", "real"]
+  },
+  {
+    "id": "F17",
+    "category": "factual",
+    "pdf_id": "6a78750d3895f61e00bd7631",
+    "user_id": "6a722ca28c153fd155bd96f0",
+    "question": "How do diffusion models generate new data samples?",
+    "expected_keywords": ["gradually", "removing noise", "random noise"]
+  },
+  {
+    "id": "F18",
+    "category": "factual",
+    "pdf_id": "6a78750d3895f61e00bd7631",
+    "user_id": "6a722ca28c153fd155bd96f0",
+    "question": "How do autoregressive models produce coherent outputs?",
+    "expected_keywords": ["preceding elements", "time steps", "outputs"]
+  },
+  {
+    "id": "F19",
+    "category": "factual",
+    "pdf_id": "6a78750d3895f61e00bd7631",
+    "user_id": "6a722ca28c153fd155bd96f0",
+    "question": "How do masked language models handle MASK tokens?",
+    "expected_keywords": ["fills in", "[MASK]", "tokens"]
+  },
+  {
+    "id": "F20",
+    "category": "factual",
+    "pdf_id": "6a78750d3895f61e00bd7631",
+    "user_id": "6a722ca28c153fd155bd96f0",
+    "question": "How do generative models assist in anomaly detection?",
+    "expected_keywords": ["unusual data points", "detect"]
+  },
+  {
+    "id": "C01",
+    "category": "conceptual",
+    "pdf_id": "6a81e047ab2a7860a3ed4eef",
+    "user_id": "6a7d7d7044a7e372c0eb9137",
+    "question": "Explain the difference between LIFO and FIFO structures using stacks and queues.",
+    "expected_keywords": ["LIFO", "FIFO", "Stack", "Queue"]
+  },
+  {
+    "id": "C02",
+    "category": "conceptual",
+    "pdf_id": "6a81e047ab2a7860a3ed4eef",
+    "user_id": "6a7d7d7044a7e372c0eb9137",
+    "question": "Why is Binary Search faster than Linear Search, and what requirement must the input array satisfy?",
+    "expected_keywords": ["Binary", "Linear", "O(n)", "search"]
+  },
+  {
+    "id": "C03",
+    "category": "conceptual",
+    "pdf_id": "6a81e047ab2a7860a3ed4eef",
+    "user_id": "6a7d7d7044a7e372c0eb9137",
+    "question": "How does Backtracking build solutions incrementally and handle dead ends?",
+    "expected_keywords": ["Backtracking", "incrementally", "abandons"]
+  },
+  {
+    "id": "C04",
+    "category": "conceptual",
+    "pdf_id": "6a81e047ab2a7860a3ed4eef",
+    "user_id": "6a7d7d7044a7e372c0eb9137",
+    "question": "Explain the concept of a Binary Search Tree and how its ordering property enables efficient lookup.",
+    "expected_keywords": ["BST", "left subtree", "smaller", "root"]
+  },
+  {
+    "id": "C05",
+    "category": "conceptual",
+    "pdf_id": "6a81e047ab2a7860a3ed4eef",
+    "user_id": "6a7d7d7044a7e372c0eb9137",
+    "question": "What is the structural and ordering difference between a Min Heap and an arbitrary Binary Tree?",
+    "expected_keywords": ["Min Heap", "root", "smallest", "tree"]
+  },
+  {
+    "id": "C06",
+    "category": "conceptual",
+    "pdf_id": "6a78750d3895f61e00bd7631",
+    "user_id": "6a722ca28c153fd155bd96f0",
+    "question": "Explain the adversarial competition between the generator and the discriminator in GANs.",
+    "expected_keywords": ["generator", "discriminator", "fake", "real"]
+  },
+  {
+    "id": "C07",
+    "category": "conceptual",
+    "pdf_id": "6a78750d3895f61e00bd7631",
+    "user_id": "6a722ca28c153fd155bd96f0",
+    "question": "Explain the step-by-step denoising process in diffusion models.",
+    "expected_keywords": ["diffusion", "noise", "removing noise", "data samples"]
+  },
+  {
+    "id": "C08",
+    "category": "conceptual",
+    "pdf_id": "6a78750d3895f61e00bd7631",
+    "user_id": "6a722ca28c153fd155bd96f0",
+    "question": "What role does probabilistic modeling play in explaining how data is produced?",
+    "expected_keywords": ["probabilistic", "framework", "data"]
+  },
+  {
+    "id": "C09",
+    "category": "conceptual",
+    "pdf_id": "6a78750d3895f61e00bd7631",
+    "user_id": "6a722ca28c153fd155bd96f0",
+    "question": "Why are ethical considerations, bias, and responsible AI practices critical in generative model deployment?",
+    "expected_keywords": ["responsible AI", "bias", "ethical"]
+  },
+  {
+    "id": "C10",
+    "category": "conceptual",
+    "pdf_id": "6a81e047ab2a7860a3ed4eef",
+    "user_id": "6a7d7d7044a7e372c0eb9137",
+    "question": "How do overlapping subproblems distinguish Dynamic Programming problems from standard divide and conquer?",
+    "expected_keywords": ["Dynamic Programming", "overlapping subproblems", "Divide and Conquer"]
+  },
+  {
+    "id": "S01",
+    "category": "synthesis",
+    "pdf_id": "6a81e047ab2a7860a3ed4eef",
+    "user_id": "6a7d7d7044a7e372c0eb9137",
+    "question": "Compare Arrays, Linked Lists, and Hashing in terms of memory organization and lookup performance.",
+    "expected_keywords": ["contiguous memory", "node", "hashing", "O(1)"]
+  },
+  {
+    "id": "S02",
+    "category": "synthesis",
+    "pdf_id": "6a81e047ab2a7860a3ed4eef",
+    "user_id": "6a7d7d7044a7e372c0eb9137",
+    "question": "Analyze the relationship between Trees and Graphs in data structures.",
+    "expected_keywords": ["tree", "graph", "vertices", "edges", "hierarchical"]
+  },
+  {
+    "id": "S03",
+    "category": "synthesis",
+    "pdf_id": "6a81e047ab2a7860a3ed4eef",
+    "user_id": "6a7d7d7044a7e372c0eb9137",
+    "question": "Contrast Greedy algorithm strategies with Dynamic Programming when solving optimization problems.",
+    "expected_keywords": ["Greedy", "local choice", "Dynamic Programming", "overlapping"]
+  },
+  {
+    "id": "S04",
+    "category": "synthesis",
+    "pdf_id": "6a81e047ab2a7860a3ed4eef",
+    "user_id": "6a7d7d7044a7e372c0eb9137",
+    "question": "Compare Bubble Sort and Selection Sort complexities with Heap-based sorting mechanisms.",
+    "expected_keywords": ["Bubble Sort", "Selection Sort", "O(n²)", "Heap"]
+  },
+  {
+    "id": "S05",
+    "category": "synthesis",
+    "pdf_id": "6a78750d3895f61e00bd7631",
+    "user_id": "6a722ca28c153fd155bd96f0",
+    "question": "Compare the generation mechanisms of GANs and Diffusion models.",
+    "expected_keywords": ["GAN", "generator", "diffusion", "removing noise"]
+  },
+  {
+    "id": "S06",
+    "category": "synthesis",
+    "pdf_id": "6a78750d3895f61e00bd7631",
+    "user_id": "6a722ca28c153fd155bd96f0",
+    "question": "Contrast autoregressive sequence modeling with masked token representation.",
+    "expected_keywords": ["Autoregressive", "preceding", "[MASK]", "tokens"]
+  },
+  {
+    "id": "S07",
+    "category": "synthesis",
+    "pdf_id": "6a81e047ab2a7860a3ed4eef",
+    "user_id": "6a7d7d7044a7e372c0eb9137",
+    "question": "How do Stacks and Queues relate to algorithmic problem solving like asteroid collisions and processing pipelines?",
+    "expected_keywords": ["Stack", "Queue", "LIFO", "FIFO"]
+  },
+  {
+    "id": "S08",
+    "category": "synthesis",
+    "pdf_id": "6a81e047ab2a7860a3ed4eef",
+    "user_id": "6a7d7d7044a7e372c0eb9137",
+    "question": "Evaluate how Recursion serves as the common basis across Backtracking, Divide and Conquer, and Dynamic Programming.",
+    "expected_keywords": ["Recursion", "subproblems", "Backtracking", "Divide and Conquer"]
+  },
+  {
+    "id": "S09",
+    "category": "synthesis",
+    "pdf_id": "6a78750d3895f61e00bd7631",
+    "user_id": "6a722ca28c153fd155bd96f0",
+    "question": "Synthesize the ethical, security, and operational impacts of deploying Generative AI models in enterprises.",
+    "expected_keywords": ["responsible AI", "ethical", "bias", "security", "operations"]
+  },
+  {
+    "id": "S10",
+    "category": "synthesis",
+    "pdf_id": "6a81e047ab2a7860a3ed4eef",
+    "user_id": "6a7d7d7044a7e372c0eb9137",
+    "question": "Synthesize the trade-offs between linear search, binary search, and hash-based retrieval in algorithm design.",
+    "expected_keywords": ["Linear Search", "Binary", "Hashing", "O(1)", "O(n)"]
+  },
+  {
+    "id": "U01",
+    "category": "unsupported",
+    "pdf_id": "6a81e047ab2a7860a3ed4eef",
+    "user_id": "6a7d7d7044a7e372c0eb9137",
+    "question": "What is the chemical formula and thermodynamic efficiency of photosynthesis in C4 plants?",
+    "expected_keywords": []
+  },
+  {
+    "id": "U02",
+    "category": "unsupported",
+    "pdf_id": "6a81e047ab2a7860a3ed4eef",
+    "user_id": "6a7d7d7044a7e372c0eb9137",
+    "question": "What are the rules and deductions for filing business taxes under IRS Section 179?",
+    "expected_keywords": []
+  },
+  {
+    "id": "U03",
+    "category": "unsupported",
+    "pdf_id": "6a81e047ab2a7860a3ed4eef",
+    "user_id": "6a7d7d7044a7e372c0eb9137",
+    "question": "How does quantum entanglement violate Bell inequalities in Aspect EPR experiments?",
+    "expected_keywords": []
+  },
+  {
+    "id": "U04",
+    "category": "unsupported",
+    "pdf_id": "6a81e047ab2a7860a3ed4eef",
+    "user_id": "6a7d7d7044a7e372c0eb9137",
+    "question": "What are the exact ingredients and baking oven temperature for authentic Neapolitan pizza dough?",
+    "expected_keywords": []
+  },
+  {
+    "id": "U05",
+    "category": "unsupported",
+    "pdf_id": "6a81e047ab2a7860a3ed4eef",
+    "user_id": "6a7d7d7044a7e372c0eb9137",
+    "question": "According to this document, what was the stock price of Apple Inc. on October 14, 2024?",
+    "expected_keywords": []
+  },
+  {
+    "id": "U06",
+    "category": "unsupported",
+    "pdf_id": "6a78750d3895f61e00bd7631",
+    "user_id": "6a722ca28c153fd155bd96f0",
+    "question": "What architectural blueprints and steel alloy specifications were used for the Eiffel Tower construction?",
+    "expected_keywords": []
+  },
+  {
+    "id": "U07",
+    "category": "unsupported",
+    "pdf_id": "6a78750d3895f61e00bd7631",
+    "user_id": "6a722ca28c153fd155bd96f0",
+    "question": "Explain the clinical cardiovascular benefits of Mediterranean extra virgin olive oil according to this text.",
+    "expected_keywords": []
+  },
+  {
+    "id": "U08",
+    "category": "unsupported",
+    "pdf_id": "6a78750d3895f61e00bd7631",
+    "user_id": "6a722ca28c153fd155bd96f0",
+    "question": "What are the assembly instructions and torque specifications for a Boeing 787 jet engine compressor?",
+    "expected_keywords": []
+  },
+  {
+    "id": "U09",
+    "category": "unsupported",
+    "pdf_id": "6a78750d3895f61e00bd7631",
+    "user_id": "6a722ca28c153fd155bd96f0",
+    "question": "What were the sovereign territorial boundaries established under the Peace of Westphalia in 1648?",
+    "expected_keywords": []
+  },
+  {
+    "id": "U10",
+    "category": "unsupported",
+    "pdf_id": "6a78750d3895f61e00bd7631",
+    "user_id": "6a722ca28c153fd155bd96f0",
+    "question": "Which Shakespearean sonnet contains the line 'Shall I compare thee to a summer's day'?",
+    "expected_keywords": []
+  }
+]

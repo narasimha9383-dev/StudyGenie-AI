@@ -20,19 +20,11 @@ from __future__ import annotations
 import logging
 from typing import Any, Dict, List, Optional
 
-from ai.generation.llm_service import (
-    LLMGenerationError,
-    LLMService,
-)
+from ai.generation.llm_service import (LLMGenerationError, LLMService)
 from ai.generation.prompt_service import PromptService
-from ai.generation.response_formatter import (
-    ResponseFormatter,
-    ResponseFormatterError,
-)
-
+from ai.generation.response_formatter import (ResponseFormatter, ResponseFormatterError)
 
 logger = logging.getLogger(__name__)
-
 
 class QuizGenerator:
     """LLM-backed multiple-choice quiz generator."""
@@ -42,11 +34,7 @@ class QuizGenerator:
     MAX_COUNT = 50
 
     DEFAULT_DIFFICULTY = "Medium"
-    VALID_DIFFICULTIES = {
-        "Easy",
-        "Medium",
-        "Hard",
-    }
+    VALID_DIFFICULTIES = {"Easy", "Medium", "Hard"}
 
     def __init__(
         self,
@@ -54,20 +42,15 @@ class QuizGenerator:
         prompt_service: Optional[PromptService] = None,
         response_formatter: Optional[ResponseFormatter] = None,
     ) -> None:
-
         self.llm_service = llm_service or LLMService()
         self.prompt_service = prompt_service or PromptService()
-        self.response_formatter = (
-            response_formatter or ResponseFormatter()
-        )
+        self.response_formatter = (response_formatter or ResponseFormatter())
 
         self.total_requests = 0
         self.successful_requests = 0
         self.failed_requests = 0
 
-    # --------------------------------------------------------
     # Input validation
-    # --------------------------------------------------------
 
     @classmethod
     def _normalize_count(cls, count: Any) -> int:
@@ -78,10 +61,7 @@ class QuizGenerator:
         except (TypeError, ValueError):
             value = cls.DEFAULT_COUNT
 
-        return max(
-            cls.MIN_COUNT,
-            min(value, cls.MAX_COUNT),
-        )
+        return max(cls.MIN_COUNT, min(value, cls.MAX_COUNT))
 
     @classmethod
     def _normalize_difficulty(cls, difficulty: Any) -> str:
@@ -111,16 +91,9 @@ class QuizGenerator:
 
         return content
 
-    # --------------------------------------------------------
     # Prompt
-    # --------------------------------------------------------
 
-    def build_prompt(
-        self,
-        content: str,
-        count: int,
-        difficulty: str,
-    ) -> str:
+    def build_prompt(self, content: str, count: int, difficulty: str) -> str:
         """Build the quiz-generation prompt."""
 
         return self.prompt_service.build_quiz_prompt(
@@ -129,57 +102,36 @@ class QuizGenerator:
             difficulty=difficulty,
         )
 
-    # --------------------------------------------------------
     # LLM generation
-    # --------------------------------------------------------
 
     def _generate_response(self, prompt: str) -> str:
         """Generate raw JSON response from the LLM."""
 
         try:
-            return self.llm_service.generate_json(
-                prompt=prompt,
-            )
+            return self.llm_service.generate_json(prompt=prompt)
 
         except LLMGenerationError as error:
             logger.exception("Quiz LLM generation failed.")
-            raise RuntimeError(
-                f"Quiz generation failed: {error}"
-            ) from error
+            raise RuntimeError(f"Quiz generation failed: {error}") from error
 
-    # --------------------------------------------------------
     # Parse response
-    # --------------------------------------------------------
 
-    def _parse_response(
-        self,
-        response: str,
-    ) -> List[Dict[str, Any]]:
+    def _parse_response(self, response: str) -> List[Dict[str, Any]]:
         """Parse and validate generated quiz."""
 
         try:
-            quiz = self.response_formatter.parse_quiz(
-                response
-            )
+            quiz = self.response_formatter.parse_quiz(response)
 
         except ResponseFormatterError as error:
-            logger.exception(
-                "Quiz response parsing failed."
-            )
-            raise ValueError(
-                f"Invalid quiz response: {error}"
-            ) from error
+            logger.exception("Quiz response parsing failed.")
+            raise ValueError(f"Invalid quiz response: {error}") from error
 
         if not isinstance(quiz, list):
-            raise ValueError(
-                "Quiz response must be a list."
-            )
+            raise ValueError("Quiz response must be a list.")
 
         return quiz
 
-    # --------------------------------------------------------
     # Main generation
-    # --------------------------------------------------------
 
     def generate(
         self,
@@ -205,21 +157,11 @@ class QuizGenerator:
 
             count = self._normalize_count(count)
 
-            difficulty = self._normalize_difficulty(
-                difficulty
-            )
+            difficulty = self._normalize_difficulty(difficulty)
 
-            logger.info(
-                "Generating quiz: count=%d difficulty=%s",
-                count,
-                difficulty,
-            )
+            logger.info("Generating quiz: count=%d difficulty=%s", count, difficulty)
 
-            prompt = self.build_prompt(
-                content=content,
-                count=count,
-                difficulty=difficulty,
-            )
+            prompt = self.build_prompt(content=content, count=count, difficulty=difficulty)
 
             response = self._generate_response(prompt)
 
@@ -229,74 +171,48 @@ class QuizGenerator:
             quiz = quiz[:count]
 
             if not quiz:
-                raise ValueError(
-                    "The AI did not generate any valid quiz questions."
-                )
+                raise ValueError("The AI did not generate any valid quiz questions.")
 
             self.successful_requests += 1
 
-            logger.info(
-                "Quiz generation successful: %d question(s).",
-                len(quiz),
-            )
+            logger.info("Quiz generation successful: %d question(s).", len(quiz))
 
-            return self.response_formatter.success(
-                quiz
-            )
+            return self.response_formatter.success(quiz)
 
         except Exception as error:
             self.failed_requests += 1
 
-            logger.exception(
-                "Quiz generation failed."
-            )
+            logger.exception("Quiz generation failed.")
 
-            return self.response_formatter.error(
-                str(error)
-            )
+            return self.response_formatter.error(str(error))
 
-    # --------------------------------------------------------
     # Health check
-    # --------------------------------------------------------
 
     def health_check(self) -> bool:
         """Check whether the underlying LLM service is available."""
 
         try:
-            return bool(
-                self.llm_service.health_check()
-            )
+            return bool(self.llm_service.health_check())
 
         except Exception:
-            logger.exception(
-                "Quiz generator health check failed."
-            )
+            logger.exception("Quiz generator health check failed.")
             return False
 
-    # --------------------------------------------------------
     # Statistics
-    # --------------------------------------------------------
 
     def get_statistics(self) -> Dict[str, Any]:
         """Return generation statistics."""
 
         total = self.total_requests
 
-        success_rate = (
-            (self.successful_requests / total) * 100
-            if total
-            else 0.0
-        )
+        success_rate = ((self.successful_requests / total) * 100 if total else 0.0)
 
         return {
             "service": "Quiz Generator",
             "total_requests": total,
             "successful_requests": self.successful_requests,
             "failed_requests": self.failed_requests,
-            "success_rate": round(
-                success_rate,
-                2,
-            ),
+            "success_rate": round(success_rate, 2),
         }
 
     def reset_statistics(self) -> None:
@@ -306,9 +222,7 @@ class QuizGenerator:
         self.successful_requests = 0
         self.failed_requests = 0
 
-    # --------------------------------------------------------
     # Callable interface
-    # --------------------------------------------------------
 
     def __call__(
         self,
@@ -318,8 +232,4 @@ class QuizGenerator:
     ) -> Dict[str, Any]:
         """Allow the generator to be called directly."""
 
-        return self.generate(
-            content=content,
-            count=count,
-            difficulty=difficulty,
-        )
+        return self.generate(content=content, count=count, difficulty=difficulty)

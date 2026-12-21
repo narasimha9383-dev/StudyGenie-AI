@@ -18,7 +18,7 @@ import { Link } from "react-router-dom";
 import api from "../api/axios";
 
 const MAX_SIZE = 20 * 1024 * 1024;
-const filters = ["all", "pdf", "notes", "question banks", "flashcards", "study guides"];
+const filters = ["all", "pdf", "notes", "question banks"];
 const sortOptions = ["recent", "updated", "name-asc", "name-desc", "largest"];
 
 const formatDate = (date) => date ? new Date(date).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "—";
@@ -107,11 +107,11 @@ export default function Library() {
   useEffect(() => { load(); }, []);
 
   const materials = useMemo(() => {
-    const pdfItems = pdfs.map((pdf) => ({ ...pdf, id: pdf._id, kind: "pdf", title: pdf.title || pdf.fileName, indexed: pdf.status === "completed" && pdf.metadata?.chromaSync?.status === "ready" }));
+    const pdfItems = pdfs.map((pdf) => ({ ...pdf, id: pdf._id, kind: "pdf", title: pdf.title || pdf.fileName, indexed: pdf.indexed ?? (pdf.status === "completed" && pdf.metadata?.chromaSync?.status === "ready") }));
     const noteItems = notes.map((note) => ({ ...note, id: note._id, kind: "note", title: note.title || "StudyGenie Notes", questionCount: note.questions?.length || 0, status: "completed" }));
     const normalizedQuery = query.trim().toLowerCase();
     let result = [...pdfItems, ...noteItems].filter((item) => {
-      const matchesFilter = filter === "all" || (filter === "pdf" && item.kind === "pdf") || (filter !== "pdf" && item.kind === "note" && filter === "notes") || (filter === "question banks" && item.kind === "note" && item.questionCount > 0);
+      const matchesFilter = filter === "all" || (filter === "pdf" && item.kind === "pdf") || (filter === "notes" && item.kind === "note") || (filter === "question banks" && item.kind === "note" && item.questionCount > 0);
       const haystack = `${item.title} ${item.fileName || ""} ${item.content || ""}`.toLowerCase();
       return matchesFilter && (!normalizedQuery || haystack.includes(normalizedQuery));
     });
@@ -142,8 +142,10 @@ export default function Library() {
   };
   const generate = async (item) => {
     try {
-      setNotice("Study material generation started. Check Notes for the completed resource.");
+      setNotice("Generating study material…");
       await api.post("/notes/generate-pdf", { rawPdfId: item.id });
+      setNotice("Study material generated. View it below or in Notes.");
+      await load();
     } catch (requestError) { setError(requestError.response?.data?.message || "Could not start generation."); }
   };
 

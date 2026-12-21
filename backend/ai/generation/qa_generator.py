@@ -13,13 +13,9 @@ from typing import Any, Dict, List, Optional, Set
 
 from ai.generation.llm_service import LLMGenerationError, LLMService
 from ai.generation.prompt_service import PromptService
-from ai.generation.response_formatter import (
-    ResponseFormatter,
-    ResponseFormatterError,
-)
+from ai.generation.response_formatter import (ResponseFormatter, ResponseFormatterError)
 
 logger = logging.getLogger(__name__)
-
 
 class QAGenerator:
     """LLM-backed generator for descriptive, non-MCQ study Q&A."""
@@ -38,20 +34,11 @@ class QAGenerator:
     # and a conclusion. Batch generation still bounds this per item.
     SINGLE_QUESTION_MAX_TOKENS = 1024
 
-    QUESTION_BATCH_SIZE = max(
-        2,
-        int(os.getenv("QA_QUESTION_BATCH_SIZE", "10")),
-    )
+    QUESTION_BATCH_SIZE = max(2, int(os.getenv("QA_QUESTION_BATCH_SIZE", "10")))
 
-    QUESTION_GENERATION_MAX_TOKENS = max(
-        256,
-        int(os.getenv("QA_QUESTION_GEN_MAX_TOKENS", "512")),
-    )
+    QUESTION_GENERATION_MAX_TOKENS = max(256, int(os.getenv("QA_QUESTION_GEN_MAX_TOKENS", "512")))
 
-    QUESTION_STALE_LIMIT = max(
-        2,
-        int(os.getenv("QA_QUESTION_STALE_LIMIT", "4")),
-    )
+    QUESTION_STALE_LIMIT = max(2, int(os.getenv("QA_QUESTION_STALE_LIMIT", "4")))
 
     _DEDUP_STOP_WORDS = {
         "what",
@@ -99,13 +86,9 @@ class QAGenerator:
     ) -> None:
         self.llm_service = llm_service or LLMService()
         self.prompt_service = prompt_service or PromptService()
-        self.response_formatter = (
-            response_formatter or ResponseFormatter()
-        )
+        self.response_formatter = (response_formatter or ResponseFormatter())
 
-    # ------------------------------------------------------------------
     # Input normalization
-    # ------------------------------------------------------------------
 
     @staticmethod
     def _validate_content(content: Any) -> Optional[str]:
@@ -127,10 +110,7 @@ class QAGenerator:
         if value <= 0:
             value = cls.DEFAULT_QUESTIONS
 
-        return max(
-            cls.MIN_QUESTIONS,
-            min(value, cls.MAX_QUESTIONS),
-        )
+        return max(cls.MIN_QUESTIONS, min(value, cls.MAX_QUESTIONS))
 
     @staticmethod
     def _normalize_source_questions(
@@ -156,19 +136,12 @@ class QAGenerator:
             if not question:
                 continue
 
-            normalized.append(
-                {
-                    **item,
-                    "question": question,
-                }
-            )
+            normalized.append({**item, "question": question})
 
         return normalized
 
     @staticmethod
-    def _normalize_source_images(
-        source_images: Optional[List[str]],
-    ) -> List[str]:
+    def _normalize_source_images(source_images: Optional[List[str]]) -> List[str]:
         """Normalize source image paths/URLs."""
         if not isinstance(source_images, list):
             return []
@@ -179,9 +152,7 @@ class QAGenerator:
             if isinstance(image, str) and image.strip()
         ]
 
-    # ------------------------------------------------------------------
     # Legacy multi-Q&A generation
-    # ------------------------------------------------------------------
 
     def generate(
         self,
@@ -195,17 +166,11 @@ class QAGenerator:
         normalized_content = self._validate_content(content)
 
         if normalized_content is None:
-            return self.response_formatter.error(
-                "Study material cannot be empty."
-            )
+            return self.response_formatter.error("Study material cannot be empty.")
 
         question_count = self._normalize_count(count)
-        normalized_source_questions = (
-            self._normalize_source_questions(source_questions)
-        )
-        normalized_source_images = (
-            self._normalize_source_images(source_images)
-        )
+        normalized_source_questions = (self._normalize_source_questions(source_questions))
+        normalized_source_images = (self._normalize_source_images(source_images))
 
         has_images = bool(normalized_source_images)
 
@@ -218,9 +183,7 @@ class QAGenerator:
             )
         except Exception as error:
             logger.exception("Failed to build Q&A prompt.")
-            return self.response_formatter.error(
-                f"Failed to build Q&A prompt: {error}"
-            )
+            return self.response_formatter.error(f"Failed to build Q&A prompt: {error}")
 
         response = self._generate_with_repair(
             prompt=prompt,
@@ -231,38 +194,25 @@ class QAGenerator:
         )
 
         if response is None:
-            return self.response_formatter.error(
-                "The AI returned an invalid Q&A response."
-            )
+            return self.response_formatter.error("The AI returned an invalid Q&A response.")
 
         if not isinstance(response, list):
             logger.error("Q&A formatter returned a non-list response.")
-            return self.response_formatter.error(
-                "Invalid Q&A response structure."
-            )
+            return self.response_formatter.error("Invalid Q&A response structure.")
 
-        normalized_data = self._normalize_qa_items(
-            response[:question_count]
-        )
+        normalized_data = self._normalize_qa_items(response[:question_count])
 
         if not normalized_data:
-            logger.warning(
-                "Q&A generation returned no valid questions."
-            )
+            logger.warning("Q&A generation returned no valid questions.")
             return self.response_formatter.error(
                 "The AI did not generate any valid study questions."
             )
 
-        logger.info(
-            "Generated %d descriptive Q&A item(s).",
-            len(normalized_data),
-        )
+        logger.info("Generated %d descriptive Q&A item(s).", len(normalized_data))
 
         return self.response_formatter.success(normalized_data)
 
-    # ------------------------------------------------------------------
     # Generic generation + repair
-    # ------------------------------------------------------------------
 
     def _generate_with_repair(
         self,
@@ -282,15 +232,8 @@ class QAGenerator:
             )
             return parser(response)
 
-        except (
-            LLMGenerationError,
-            ResponseFormatterError,
-            ValueError,
-        ) as error:
-            logger.warning(
-                "Initial LLM response failed validation: %s",
-                error,
-            )
+        except (LLMGenerationError, ResponseFormatterError, ValueError) as error:
+            logger.warning("Initial LLM response failed validation: %s", error)
 
         except Exception:
             logger.exception("Unexpected LLM generation failure.")
@@ -360,14 +303,10 @@ Do not use Markdown.
 Do not use code fences.
 """.strip()
 
-    # ------------------------------------------------------------------
     # Normalize generated Q&A
-    # ------------------------------------------------------------------
 
     @staticmethod
-    def _normalize_qa_items(
-        data: Any,
-    ) -> List[Dict[str, Any]]:
+    def _normalize_qa_items(data: Any) -> List[Dict[str, Any]]:
         """Normalize generated Q&A objects."""
 
         if not isinstance(data, list):
@@ -396,19 +335,11 @@ Do not use code fences.
                 if point is not None and str(point).strip()
             ]
 
-            normalized.append(
-                {
-                    "question": question,
-                    "answer": answer,
-                    "key_points": key_points,
-                }
-            )
+            normalized.append({"question": question, "answer": answer, "key_points": key_points})
 
         return normalized
 
-    # ------------------------------------------------------------------
     # Study-material question count
-    # ------------------------------------------------------------------
 
     @classmethod
     def effective_question_count(cls, requested: Any) -> int:
@@ -428,9 +359,7 @@ Do not use code fences.
 
         return min(max(value, cls.MIN_QA_QUESTIONS), cls.MAX_GENERATED_QUESTIONS)
 
-    # ------------------------------------------------------------------
     # Question-only generation
-    # ------------------------------------------------------------------
 
     def generate_questions(
         self,
@@ -451,21 +380,13 @@ Do not use code fences.
         collected: List[str] = []
         seen: Set[str] = set()
 
-        external_avoid = self._prepare_avoid_questions(
-            avoid,
-            seen,
-        )
+        external_avoid = self._prepare_avoid_questions(avoid, seen)
 
         batch_size = max(1, self.QUESTION_BATCH_SIZE)
 
-        rounds_needed = (
-            target + batch_size - 1
-        ) // batch_size
+        rounds_needed = (target + batch_size - 1) // batch_size
 
-        attempt_budget = max(
-            max_attempts,
-            rounds_needed * 2 + 4,
-        )
+        attempt_budget = max(max_attempts, rounds_needed * 2 + 4)
 
         stale_rounds = 0
 
@@ -475,11 +396,7 @@ Do not use code fences.
 
             remaining = target - len(collected)
 
-            ask_count = min(
-                self.MAX_GENERATED_QUESTIONS,
-                batch_size,
-                remaining + 2,
-            )
+            ask_count = min(self.MAX_GENERATED_QUESTIONS, batch_size, remaining + 2)
 
             try:
                 prompt = (
@@ -521,25 +438,15 @@ Do not use code fences.
             stale_rounds = 0 if added else stale_rounds + 1
 
             if stale_rounds >= self.QUESTION_STALE_LIMIT:
-                logger.info(
-                    "Question generation stopped after %d stale attempts.",
-                    stale_rounds,
-                )
+                logger.info("Question generation stopped after %d stale attempts.", stale_rounds)
                 break
 
-        logger.info(
-            "Generated %d distinct question(s), target=%d.",
-            len(collected),
-            target,
-        )
+        logger.info("Generated %d distinct question(s), target=%d.", len(collected), target)
 
         return collected
 
     @staticmethod
-    def _prepare_avoid_questions(
-        avoid: Optional[List[str]],
-        seen: Set[str],
-    ) -> List[str]:
+    def _prepare_avoid_questions(avoid: Optional[List[str]], seen: Set[str]) -> List[str]:
         """Normalize externally supplied questions to avoid."""
 
         result = []
@@ -603,10 +510,7 @@ Do not use code fences.
         topic (for example, an inventor or date absent from the PDF) before the
         answer-generation stage adds its separate evidence check.
         """
-        source_terms = {
-            token
-            for token in re.findall(r"[a-z0-9]{3,}", str(content).lower())
-        }
+        source_terms = {token for token in re.findall(r"[a-z0-9]{3,}", str(content).lower())}
         question_terms = {
             token
             for token in cls._dedup_key(question).split()
@@ -621,9 +525,7 @@ Do not use code fences.
             return False
 
         matched = len(question_terms & source_terms)
-        return matched >= min(2, len(question_terms)) and (
-            matched / len(question_terms)
-        ) >= 0.66
+        return matched >= min(2, len(question_terms)) and (matched / len(question_terms)) >= 0.66
 
     @classmethod
     def _is_near_duplicate(cls, question: str, existing: List[str]) -> bool:
@@ -640,22 +542,15 @@ Do not use code fences.
                 return True
         return False
 
-    # ------------------------------------------------------------------
     # Parse generated questions
-    # ------------------------------------------------------------------
 
-    def _parse_questions(
-        self,
-        response: str,
-    ) -> List[str]:
+    def _parse_questions(self, response: str) -> List[str]:
         """Parse question-generation JSON."""
 
         try:
             parsed = self.response_formatter.parse_json(response)
         except Exception:
-            logger.warning(
-                "Could not parse question-generation JSON."
-            )
+            logger.warning("Could not parse question-generation JSON.")
             return []
 
         items = parsed
@@ -678,11 +573,7 @@ Do not use code fences.
                 question = item.strip()
 
             elif isinstance(item, dict):
-                question = str(
-                    item.get("question")
-                    or item.get("prompt")
-                    or ""
-                ).strip()
+                question = str(item.get("question") or item.get("prompt") or "").strip()
 
             else:
                 continue
@@ -692,35 +583,19 @@ Do not use code fences.
 
         return questions
 
-    # ------------------------------------------------------------------
     # Question deduplication
-    # ------------------------------------------------------------------
 
     @classmethod
     def _dedup_key(cls, question: str) -> str:
         """Create a normalized content-based question key."""
 
-        tokens = re.findall(
-            r"[a-z0-9]+",
-            str(question).lower(),
-        )
+        tokens = re.findall(r"[a-z0-9]+", str(question).lower())
 
-        core = [
-            token
-            for token in tokens
-            if token not in cls._DEDUP_STOP_WORDS
-            and len(token) > 2
-        ]
+        core = [token for token in tokens if token not in cls._DEDUP_STOP_WORDS and len(token) > 2]
 
-        return (
-            " ".join(core[:12])
-            if core
-            else str(question).strip().lower()
-        )
+        return (" ".join(core[:12]) if core else str(question).strip().lower())
 
-    # ------------------------------------------------------------------
     # Answer one question
-    # ------------------------------------------------------------------
 
     def answer_single(
         self,
@@ -739,18 +614,10 @@ Do not use code fences.
                 "key_points": [],
             }
 
-        question = (
-            question.strip()
-            if isinstance(question, str)
-            else ""
-        )
+        question = (question.strip() if isinstance(question, str) else "")
 
         if not question:
-            return {
-                "question": "",
-                "answer": "",
-                "key_points": [],
-            }
+            return {"question": "", "answer": "", "key_points": []}
 
         images = self._normalize_source_images(source_images)
         has_images = bool(images)
@@ -762,23 +629,15 @@ Do not use code fences.
                 has_images=has_images,
             )
         except Exception:
-            logger.exception(
-                "Failed to build single Q&A prompt."
-            )
+            logger.exception("Failed to build single Q&A prompt.")
 
             return {
                 "question": question,
-                "answer": (
-                    "The AI could not prepare the question "
-                    "for processing."
-                ),
+                "answer": ("The AI could not prepare the question " "for processing."),
                 "key_points": [],
             }
 
-        item = self._generate_single_answer(
-            prompt=prompt,
-            images=images if has_images else None,
-        )
+        item = self._generate_single_answer(prompt=prompt, images=images if has_images else None)
 
         if not item or not item.get("answer"):
             return {
@@ -790,17 +649,11 @@ Do not use code fences.
                 "key_points": [],
             }
 
-        item["question"] = (
-            str(item.get("question") or question).strip()
-        )
+        item["question"] = (str(item.get("question") or question).strip())
 
         return item
 
-    def answer_batch(
-        self,
-        content: str,
-        questions: List[str],
-    ) -> List[Dict[str, Any]]:
+    def answer_batch(self, content: str, questions: List[str]) -> List[Dict[str, Any]]:
         """Answer a small ordered question batch with one LLM call."""
         normalized_content = self._validate_content(content)
         normalized_questions = [
@@ -824,11 +677,14 @@ Do not use code fences.
         except Exception:
             logger.warning("Batch answer generation failed.", exc_info=True)
             return []
-        if len(normalized) != len(normalized_questions):
+        if not normalized:
             return []
-        for index, question in enumerate(normalized_questions):
-            normalized[index]["question"] = question
-        return normalized
+        mapped = []
+        for index, item in enumerate(normalized[:len(normalized_questions)]):
+            item_copy = dict(item)
+            item_copy["question"] = normalized_questions[index]
+            mapped.append(item_copy)
+        return mapped
 
     def _generate_single_answer(
         self,
@@ -846,26 +702,14 @@ Do not use code fences.
 
             return self._parse_single(response)
 
-        except (
-            LLMGenerationError,
-            ResponseFormatterError,
-            ValueError,
-        ):
-            logger.warning(
-                "Initial single-question generation failed. "
-                "Attempting repair."
-            )
+        except (LLMGenerationError, ResponseFormatterError, ValueError):
+            logger.warning("Initial single-question generation failed. " "Attempting repair.")
 
         except Exception:
-            logger.exception(
-                "Unexpected single-question generation failure."
-            )
+            logger.exception("Unexpected single-question generation failure.")
 
         try:
-            repair_prompt = (
-                f"{prompt}\n\n"
-                f"{self._single_qa_repair_instruction()}"
-            )
+            repair_prompt = (f"{prompt}\n\n" f"{self._single_qa_repair_instruction()}")
 
             response = self.llm_service.generate_json(
                 prompt=repair_prompt,
@@ -876,64 +720,31 @@ Do not use code fences.
             return self._parse_single(response)
 
         except Exception:
-            logger.exception(
-                "Single-question repair failed."
-            )
+            logger.exception("Single-question repair failed.")
             return None
 
-    # ------------------------------------------------------------------
     # Parse single Q&A
-    # ------------------------------------------------------------------
 
-    def _parse_single(
-        self,
-        response: str,
-    ) -> Dict[str, Any]:
+    def _parse_single(self, response: str) -> Dict[str, Any]:
         """Parse and normalize one Q&A object."""
 
         parsed = self.response_formatter.parse_json(response)
 
         if isinstance(parsed, list):
-            parsed = next(
-                (
-                    item
-                    for item in parsed
-                    if isinstance(item, dict)
-                ),
-                {},
-            )
+            parsed = next((item for item in parsed if isinstance(item, dict)), {})
 
         if not isinstance(parsed, dict):
-            raise ResponseFormatterError(
-                "Expected a single Q&A object."
-            )
+            raise ResponseFormatterError("Expected a single Q&A object.")
 
-        question = parsed.get(
-            "question",
-            parsed.get("prompt", ""),
-        )
+        question = parsed.get("question", parsed.get("prompt", ""))
 
-        answer = parsed.get(
-            "answer",
-            parsed.get("explanation", ""),
-        )
+        answer = parsed.get("answer", parsed.get("explanation", ""))
 
-        key_points = parsed.get(
-            "key_points",
-            parsed.get("keyPoints", []),
-        )
+        key_points = parsed.get("key_points", parsed.get("keyPoints", []))
 
-        question = (
-            str(question).strip()
-            if question is not None
-            else ""
-        )
+        question = (str(question).strip() if question is not None else "")
 
-        answer = (
-            str(answer).strip()
-            if answer is not None
-            else ""
-        )
+        answer = (str(answer).strip() if answer is not None else "")
 
         if not isinstance(key_points, list):
             key_points = []
@@ -944,8 +755,4 @@ Do not use code fences.
             if point is not None and str(point).strip()
         ]
 
-        return {
-            "question": question,
-            "answer": answer,
-            "key_points": normalized_key_points,
-        }
+        return {"question": question, "answer": answer, "key_points": normalized_key_points}
