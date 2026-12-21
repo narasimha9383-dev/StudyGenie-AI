@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import io
 import logging
 import re
 import threading
@@ -11,6 +12,8 @@ from pathlib import Path
 from flask import Blueprint, g, jsonify, request, send_file
 
 from core.auth import require_auth
+from core.blob_storage import download_bytes, is_blob_enabled
+from core.config import IS_VERCEL
 from core.db import get_db, serialize_doc, to_object_id, utc_now
 from core.errors import APIError
 from services import materials_service
@@ -137,19 +140,24 @@ def generate_pdf():
                     count=requested_count,
                     note_oid=note_oid,
                 )
+            update_fields = {
+                "content": generated["content"],
+                "pdfPath": generated["filePath"],
+                "status": "completed",
+                "generatedNotes": generated.get("notes") or {},
+                "questions": generated.get("questions") or [],
+                "sourcePages": generated.get("sourcePages") or [],
+                "processing": generated.get("processing") or {},
+                "updatedAt": utc_now(),
+            }
+            if generated.get("blobUrl"):
+                update_fields["blobUrl"] = generated["blobUrl"]
+            if generated.get("blobPathname"):
+                update_fields["blobPathname"] = generated["blobPathname"]
             db.notes.update_one(
                 {"_id": note_oid, "user": user_oid},
                 {
-                    "$set": {
-                        "content": generated["content"],
-                        "pdfPath": generated["filePath"],
-                        "status": "completed",
-                        "generatedNotes": generated.get("notes") or {},
-                        "questions": generated.get("questions") or [],
-                        "sourcePages": generated.get("sourcePages") or [],
-                        "processing": generated.get("processing") or {},
-                        "updatedAt": utc_now(),
-                    },
+                    "$set": update_fields,
                     "$unset": {"error": ""},
                 },
             )
@@ -166,6 +174,21 @@ def generate_pdf():
                     }
                 },
             )
+
+    if IS_VERCEL:
+        _run_job()
+        saved = db.notes.find_one({"_id": note_oid, "user": user_oid}) or {}
+        final_status = str(saved.get("status") or "failed")
+        return jsonify(
+            {
+                "success": final_status != "failed",
+                "status": final_status,
+                "noteId": str(note_oid),
+                "downloadUrl": download_url if final_status == "completed" else None,
+                "error": serialize_doc(saved.get("error")),
+                "createdAt": serialize_doc({"d": now})["d"],
+            }
+        ), (200 if final_status == "completed" else 502)
 
     threading.Thread(target=_run_job, daemon=True).start()
     return jsonify(
@@ -216,11 +239,21 @@ def list_notes():
 @require_auth
 def download(note_id: str):
     note_oid = to_object_id(note_id, "note id")
-    note = get_db().notes.find_one({"_id": note_oid, "user": g.user_oid}, {"pdfPath": 1, "title": 1})
-    if not note or not note.get("pdfPath") or not Path(note["pdfPath"]).is_file():
+    note = get_db().notes.find_one(
+        {"_id": note_oid, "user": g.user_oid},
+        {"pdfPath": 1, "blobUrl": 1, "blobPathname": 1, "title": 1},
+    )
+    if not note:
         return jsonify({"success": False, "message": "Generated PDF not found."}), 404
     safe = re.sub(r"[^a-z0-9_-]+", "-", str(note.get("title") or "studygenie-notes"), flags=re.I)
-    return send_file(note["pdfPath"], as_attachment=True, download_name=f"{safe}.pdf", mimetype="application/pdf")
+    pdf_path = note.get("pdfPath")
+    if pdf_path and Path(pdf_path).is_file():
+        return send_file(pdf_path, as_attachment=True, download_name=f"{safe}.pdf", mimetype="application/pdf")
+    blob_ref = note.get("blobUrl") or note.get("blobPathname")
+    if blob_ref and is_blob_enabled():
+        data = download_bytes(blob_ref)
+        return send_file(io.BytesIO(data), as_attachment=True, download_name=f"{safe}.pdf", mimetype="application/pdf")
+    return jsonify({"success": False, "message": "Generated PDF not found."}), 404
 
 
 @note_bp.get("/<pdf_id>")

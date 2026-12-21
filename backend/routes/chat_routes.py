@@ -13,7 +13,7 @@ from services.rag_bridge import answer_question, get_configured_provider
 
 chat_bp = Blueprint("chat", __name__, url_prefix="/api/chat")
 
-SUPPORTED_PROVIDERS = {"local", "qwen"}
+SUPPORTED_PROVIDERS = {"local", "qwen", "gateway"}
 
 
 def _save_chat(

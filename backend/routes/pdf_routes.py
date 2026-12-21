@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import io
+
 from flask import Blueprint, g, jsonify, make_response, request, send_file
 
 from core.auth import require_auth
@@ -31,17 +33,29 @@ def upload():
 def setup(pdf_id: str):
     body = request.get_json(silent=True) or {}
     result = pdf_service.setup_pdf(pdf_id, g.user_oid, body)
+    pdf_doc = result["pdf"]
+    status = str(pdf_doc.get("status") or "processing")
+    meta = pdf_doc.get("metadata") or {}
+    if status == "completed":
+        http_code = 200
+        message = "PDF processed and ready for AI."
+    elif status == "failed":
+        http_code = 502
+        message = str(meta.get("processingError") or "PDF processing failed.")
+    else:
+        http_code = 202
+        message = "PDF uploaded successfully. AI processing has started."
     return jsonify(
         {
-            "success": True,
-            "status": "processing",
-            "message": "PDF uploaded successfully. AI processing has started.",
-            "pdf": pdf_service.to_public_pdf(result["pdf"]),
+            "success": status != "failed",
+            "status": status,
+            "message": message,
+            "pdf": pdf_service.to_public_pdf(pdf_doc),
             "learningPlan": serialize_doc(result["learningPlan"]),
             "generated": result["generated"],
             "pipeline": result["pipeline"],
         }
-    ), 202
+    ), http_code
 
 
 @pdf_bp.get("/")
@@ -54,8 +68,9 @@ def list_pdfs():
 @pdf_bp.get("/<pdf_id>/download")
 @require_auth
 def download(pdf_id: str):
-    file_path, download_name = pdf_service.get_pdf_download(pdf_id, g.user_oid)
-    response = make_response(send_file(file_path, as_attachment=True, download_name=download_name, mimetype="application/pdf"))
+    payload, download_name = pdf_service.get_pdf_download(pdf_id, g.user_oid)
+    source = io.BytesIO(payload) if isinstance(payload, (bytes, bytearray)) else payload
+    response = make_response(send_file(source, as_attachment=True, download_name=download_name, mimetype="application/pdf"))
     response.headers["Cache-Control"] = "private, no-store"
     return response
 

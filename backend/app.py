@@ -19,7 +19,8 @@ if str(BACKEND_ROOT) not in sys.path:
 from flask import Flask, jsonify
 from flask_cors import CORS
 
-from core.config import CHROMA_PERSIST_DIR, get_port
+from core.blob_storage import is_blob_enabled
+from core.config import CHROMA_PERSIST_DIR, get_ai_gateway_model, get_port, is_pgvector_enabled
 from core.db import close_db, get_db_backend_name, init_db
 from core.errors import register_error_handlers
 from routes.auth_routes import auth_bp
@@ -59,7 +60,9 @@ def _allowed_origins():
     return origins
 
 
-def _active_model_name(_provider: str | None = None) -> str:
+def _active_model_name(provider: str | None = None) -> str:
+    if (provider or get_configured_provider()) == "gateway":
+        return get_ai_gateway_model()
     return os.getenv("LOCAL_LLM_MODEL", "Qwen/Qwen3.5-0.8B").strip() or "Qwen/Qwen3.5-0.8B"
 
 
@@ -89,6 +92,8 @@ def create_app(*, testing: bool = False) -> Flask:
                 "db_backend": get_db_backend_name(),
                 "llm_provider": provider,
                 "llm_model": _active_model_name(provider),
+                "vector_store": "pgvector" if is_pgvector_enabled() else "chroma",
+                "blob_storage": is_blob_enabled(),
                 "chroma_dir": CHROMA_PERSIST_DIR,
             }
         ), 200

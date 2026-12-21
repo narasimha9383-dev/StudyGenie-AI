@@ -16,7 +16,15 @@ from typing import Any
 
 import pymupdf as fitz
 
-from core.config import FIGURES_UPLOAD_DIR, OCR_UPLOAD_DIR, PDF_UPLOAD_DIR
+from core.blob_storage import delete_blob, download_bytes, is_blob_enabled, upload_bytes
+from core.config import (
+    FIGURES_UPLOAD_DIR,
+    IS_VERCEL,
+    OCR_UPLOAD_DIR,
+    PDF_UPLOAD_DIR,
+    get_embedding_provider_info,
+    is_pgvector_enabled,
+)
 from core.db import get_db, serialize_doc, to_object_id, utc_now
 from core.errors import APIError
 from services.chunk_service import analyze_document, create_semantic_chunks
@@ -57,8 +65,31 @@ def initial_stages() -> list[dict[str, Any]]:
 
 
 def _get_retrieval_service():
+    if is_pgvector_enabled():
+        from core.pgvector_store import get_pgvector_store
+        return get_pgvector_store()
     from ai.retrieval.retrieval_service import retrieval_service
     return retrieval_service
+
+
+def materialize_pdf_path(pdf: dict[str, Any]) -> tuple[Path, bool]:
+    """Return a readable local PDF path, downloading from Vercel Blob if needed."""
+    raw_path = str(pdf.get("filePath") or "").strip()
+    if raw_path:
+        candidate = Path(raw_path)
+        if candidate.is_file():
+            return candidate, False
+
+    blob_ref = pdf.get("blobUrl") or pdf.get("blobPathname")
+    if blob_ref and is_blob_enabled():
+        data = download_bytes(str(blob_ref))
+        PDF_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+        temp_name = f"blob-{uuid.uuid4().hex[:12]}.pdf"
+        temp_path = PDF_UPLOAD_DIR / temp_name
+        temp_path.write_bytes(data)
+        return temp_path, True
+
+    raise APIError("The requested PDF file is no longer available.", 404)
 
 
 def _get_figure_extractor():
@@ -371,7 +402,14 @@ def upload_pdf(user_oid, file_storage) -> dict[str, Any]:
 
     unique_name = f"{int(utc_now().timestamp() * 1000)}-{uuid.uuid4().hex[:10]}.pdf"
     dest_path = PDF_UPLOAD_DIR / unique_name
-    dest_path.write_bytes(file_bytes)
+    blob_fields: dict[str, str] = {}
+    if is_blob_enabled():
+        uploaded = upload_bytes(f"pdfs/{unique_name}", file_bytes, content_type="application/pdf")
+        blob_fields = {"blobUrl": uploaded["url"], "blobPathname": uploaded["pathname"]}
+        if not IS_VERCEL:
+            dest_path.write_bytes(file_bytes)
+    else:
+        dest_path.write_bytes(file_bytes)
 
     now = utc_now()
     title = Path(file_storage.filename).stem or "Study Material"
@@ -380,6 +418,7 @@ def upload_pdf(user_oid, file_storage) -> dict[str, Any]:
         "title": title,
         "fileName": unique_name,
         "filePath": str(dest_path),
+        **blob_fields,
         "checksum": checksum,
         "fileType": "pdf",
         "sourceFile": file_storage.filename,
@@ -414,12 +453,21 @@ def create_learning_plan(setup: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def ensure_processed(record: dict[str, Any]) -> list[dict[str, Any]]:
+def ensure_processed(record: dict[str, Any], *, local_path: Path | None = None) -> list[dict[str, Any]]:
     db = get_db()
     processed_pages: list[dict[str, Any]] = []
     ocr_status = "not_needed"
+    temp_path: Path | None = None
+    is_temp = False
     try:
-        doc = fitz.open(str(record["filePath"]))
+        if local_path is not None:
+            pdf_file = local_path
+        else:
+            pdf_file, is_temp = materialize_pdf_path(record)
+            if is_temp:
+                temp_path = pdf_file
+
+        doc = fitz.open(str(pdf_file))
         try:
             total_pages = len(doc)
             for idx in range(total_pages):
@@ -430,7 +478,7 @@ def ensure_processed(record: dict[str, Any]) -> list[dict[str, Any]]:
 
         full_text = "\n\n".join(p["text"] for p in processed_pages).strip()
         if should_use_ocr(full_text, total_pages):
-            ocr_result = extract_text_with_ocr(record["filePath"], total_pages)
+            ocr_result = extract_text_with_ocr(pdf_file, total_pages)
             ocr_status = ocr_result["status"]
             if len(ocr_result["text"]) > max(300, int(len(full_text) * 1.1)):
                 full_text = ocr_result["text"]
@@ -484,6 +532,9 @@ def ensure_processed(record: dict[str, Any]) -> list[dict[str, Any]]:
         meta["processingCode"] = "PDF_OPEN_FAILED"
         meta["extraction"] = {"totalPages": 0, "pagesWithText": 0, "pagesWithoutText": 0, "characters": 0}
         record.update({"status": "failed", "text": "", "totalPages": 0, "pageCount": 0, "metadata": meta, "updatedAt": utc_now()})
+    finally:
+        if is_temp and temp_path is not None:
+            temp_path.unlink(missing_ok=True)
 
     db.pdfs.update_one(
         {"_id": record["_id"]},
@@ -509,6 +560,8 @@ def process_pdf(pdf_oid, user_oid, setup: dict[str, Any]) -> None:
     if not pdf:
         return
 
+    local_path: Path | None = None
+    is_temp = False
     try:
         stages = initial_stages()
 
@@ -522,14 +575,15 @@ def process_pdf(pdf_oid, user_oid, setup: dict[str, Any]) -> None:
             db.pdfs.update_one({"_id": pdf_oid}, {"$set": {"metadata.processingStages": stages, "updatedAt": utc_now()}})
 
         mark("Reading PDF", "processing")
-        pages = ensure_processed(pdf)
+        local_path, is_temp = materialize_pdf_path(pdf)
+        pages = ensure_processed(pdf, local_path=local_path)
         mark("Reading PDF", "completed")
 
         figures: list[dict[str, Any]] = []
         fig_diagnostics: dict[str, Any] = {}
-        if pdf["status"] == "completed":
+        if pdf["status"] == "completed" and not IS_VERCEL:
             try:
-                fig_res = _get_figure_extractor().extract_result(pdf["filePath"], str(pdf_oid))
+                fig_res = _get_figure_extractor().extract_result(str(local_path), str(pdf_oid))
                 figures = [f.to_dict() for f in fig_res.figures]
                 fig_diagnostics = {
                     "image_extraction_count": fig_res.accepted,
@@ -583,7 +637,8 @@ def process_pdf(pdf_oid, user_oid, setup: dict[str, Any]) -> None:
                         for ch in chunks
                     ]
                 )
-            mark("Building Embeddings", "completed", provider="sentence-transformers/all-MiniLM-L6-v2", dimension=384)
+            emb_provider, emb_dim = get_embedding_provider_info()
+            mark("Building Embeddings", "completed", provider=emb_provider, dimension=emb_dim)
 
             mark("Indexing Vector Database", "processing")
             chroma_sync = {"indexed": 0, "status": "skipped"}
@@ -637,8 +692,8 @@ def process_pdf(pdf_oid, user_oid, setup: dict[str, Any]) -> None:
                     "analysis": analysis,
                     "chromaSync": chroma_sync,
                     "semanticIndex": {
-                        "provider": "sentence-transformers/all-MiniLM-L6-v2",
-                        "dimension": 384,
+                        "provider": emb_provider,
+                        "dimension": emb_dim,
                         "chunkCount": len(chunks),
                         "indexedAt": utc_now(),
                     },
@@ -669,6 +724,9 @@ def process_pdf(pdf_oid, user_oid, setup: dict[str, Any]) -> None:
                 }
             },
         )
+    finally:
+        if is_temp and local_path is not None:
+            local_path.unlink(missing_ok=True)
 
 
 def setup_pdf(pdf_id: str, user_oid, setup: dict[str, Any]) -> dict[str, Any]:
@@ -714,8 +772,11 @@ def setup_pdf(pdf_id: str, user_oid, setup: dict[str, Any]) -> dict[str, Any]:
         },
     )
 
-    thread = threading.Thread(target=process_pdf, args=(pdf_oid, user_oid, setup), daemon=True)
-    thread.start()
+    if IS_VERCEL:
+        process_pdf(pdf_oid, user_oid, setup)
+    else:
+        thread = threading.Thread(target=process_pdf, args=(pdf_oid, user_oid, setup), daemon=True)
+        thread.start()
 
     updated = db.pdfs.find_one({"_id": pdf_oid})
     return {"pdf": updated, "learningPlan": learning_plan, "generated": {}, "pipeline": None}
@@ -748,17 +809,24 @@ def get_ready_pdf(pdf_id: str, user_oid) -> dict[str, Any]:
     return pdf
 
 
-def get_pdf_download(pdf_id: str, user_oid) -> tuple[Path, str]:
+def get_pdf_download(pdf_id: str, user_oid) -> tuple[Path | bytes, str]:
     pdf = get_pdf_by_id(pdf_id, user_oid)
-    file_path = Path(pdf.get("filePath") or "").resolve()
-    try:
-        file_path.relative_to(PDF_UPLOAD_DIR.resolve())
-    except ValueError as exc:
-        raise APIError("The stored PDF path is invalid.", 500) from exc
-    if not file_path.is_file():
-        raise APIError("The requested PDF is no longer available.", 404)
     safe_title = re.sub(r"[^a-z0-9_-]+", "-", str(pdf.get("title") or "study-material"), flags=re.I).strip("-")[:80] or "study-material"
-    return file_path, f"{safe_title}.pdf"
+    raw_path = str(pdf.get("filePath") or "").strip()
+    if raw_path:
+        file_path = Path(raw_path).resolve()
+        try:
+            file_path.relative_to(PDF_UPLOAD_DIR.resolve())
+        except ValueError as exc:
+            raise APIError("The stored PDF path is invalid.", 500) from exc
+        if file_path.is_file():
+            return file_path, f"{safe_title}.pdf"
+
+    blob_ref = pdf.get("blobUrl") or pdf.get("blobPathname")
+    if blob_ref and is_blob_enabled():
+        return download_bytes(str(blob_ref)), f"{safe_title}.pdf"
+
+    raise APIError("The requested PDF is no longer available.", 404)
 
 
 def get_processing_status(pdf_id: str, user_oid) -> dict[str, Any]:
@@ -806,15 +874,17 @@ def delete_pdf(pdf_id: str, user_oid) -> dict[str, str]:
     pdf = get_pdf_by_id(pdf_id, user_oid)
     pdf_oid = pdf["_id"]
 
-    # Remove uploaded PDF file if no other record points to it.
+    # Remove uploaded PDF file / Vercel Blob.
     file_path = Path(pdf.get("filePath") or "")
     if file_path.is_file():
         file_path.unlink(missing_ok=True)
+    delete_blob(pdf.get("blobUrl") or pdf.get("blobPathname"))
 
     # Remove generated PDFs linked to Notes for this PDF.
-    for note in db.notes.find({"pdf": pdf_oid, "user": user_oid}, {"pdfPath": 1}):
+    for note in db.notes.find({"pdf": pdf_oid, "user": user_oid}, {"pdfPath": 1, "blobUrl": 1, "blobPathname": 1}):
         if note.get("pdfPath"):
             Path(note["pdfPath"]).unlink(missing_ok=True)
+        delete_blob(note.get("blobUrl") or note.get("blobPathname"))
 
     # Remove cached extracted figures if no other user's PDF shares the same checksum.
     checksum = pdf.get("checksum")

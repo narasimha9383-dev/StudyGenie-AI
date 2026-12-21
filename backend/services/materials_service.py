@@ -9,7 +9,8 @@ import re
 from pathlib import Path
 from typing import Any
 
-from core.config import GENERATED_UPLOAD_DIR
+from core.blob_storage import delete_blob, is_blob_enabled, upload_bytes
+from core.config import GENERATED_UPLOAD_DIR, IS_VERCEL
 from core.db import get_db, to_object_id, utc_now
 from core.errors import APIError
 from services.chunk_service import build_bounded_materials_content
@@ -17,6 +18,7 @@ from services.pdf_renderer import is_refusal_answer, render_exam_answer_pdf, ren
 from services.pdf_service import (
     extract_questions_from_pages,
     get_ready_pdf,
+    materialize_pdf_path,
     merge_question_blocks,
     select_relevant_figures,
 )
@@ -174,10 +176,17 @@ def generate_exam_answer_pdf(*, raw_pdf_id: str, question_text: str, user_oid) -
         sources=sources,
         source_pages=source_pages,
     )
+    blob_meta: dict[str, str] = {}
+    if is_blob_enabled():
+        uploaded = upload_bytes(f"generated/{file_name}", file_path.read_bytes(), content_type="application/pdf")
+        blob_meta = {"blobUrl": uploaded["url"], "blobPathname": uploaded["pathname"]}
+        if IS_VERCEL:
+            file_path.unlink(missing_ok=True)
     content = f"# {raw_pdf.get('title')}\n\n## Question\n{question}\n\n## 10-Mark Answer\n\n{answer}"
     return {
         "filePath": str(file_path),
         "fileName": file_name,
+        **blob_meta,
         "content": content,
         "notes": {},
         "questions": [],
@@ -207,10 +216,13 @@ def generate_question_answer_pdf(
     raw_pdf = get_ready_pdf(raw_pdf_id, user_oid)
 
     db = get_db()
-    if not ((raw_pdf.get("metadata") or {}).get("figures")):
+    if not IS_VERCEL and not ((raw_pdf.get("metadata") or {}).get("figures")):
+        local_path = None
+        is_temp = False
         try:
             from ai.ingestion.figure_extractor import figure_extractor
-            fig_res = figure_extractor.extract_result(raw_pdf["filePath"], str(raw_pdf["_id"]))
+            local_path, is_temp = materialize_pdf_path(raw_pdf)
+            fig_res = figure_extractor.extract_result(str(local_path), str(raw_pdf["_id"]))
             figures = [f.to_dict() for f in fig_res.figures]
             db.pdfs.update_one(
                 {"_id": raw_pdf["_id"]},
@@ -219,6 +231,9 @@ def generate_question_answer_pdf(
             raw_pdf.setdefault("metadata", {})["figures"] = figures
         except Exception as exc:
             logger.warning("Figure backfill skipped: %s", exc)
+        finally:
+            if is_temp and local_path is not None:
+                local_path.unlink(missing_ok=True)
 
     question_pdf = get_ready_pdf(question_pdf_id, user_oid) if question_pdf_id else None
     text_questions = extract_questions_from_pages([{"page": None, "text": question_text}]) if question_text.strip() else []
@@ -350,12 +365,19 @@ def generate_question_answer_pdf(
         questions=questions,
         generation_type=generation_type,
     )
+    blob_meta: dict[str, str] = {}
+    if is_blob_enabled():
+        uploaded = upload_bytes(f"generated/{file_name}", file_path.read_bytes(), content_type="application/pdf")
+        blob_meta = {"blobUrl": uploaded["url"], "blobPathname": uploaded["pathname"]}
+        if IS_VERCEL:
+            file_path.unlink(missing_ok=True)
 
     source_pages = sorted({int(p) for item in questions for p in (item.get("source_pages") or []) if str(p).isdigit()})
     chroma_sync = (raw_pdf.get("metadata") or {}).get("chromaSync") or {}
     return {
         "filePath": str(file_path),
         "fileName": file_name,
+        **blob_meta,
         "content": markdown,
         "notes": notes_obj,
         "questions": questions,
@@ -395,4 +417,5 @@ def delete_note(note_id: str, user_oid) -> dict[str, str]:
         raise APIError("Note not found", 404)
     if note.get("pdfPath"):
         Path(note["pdfPath"]).unlink(missing_ok=True)
+    delete_blob(note.get("blobUrl") or note.get("blobPathname"))
     return {"message": "Note deleted successfully"}

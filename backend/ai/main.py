@@ -298,6 +298,14 @@ def _make_rag_service(user_id: str | None):
         return None
 
     try:
+        from core.ai_gateway import is_ai_gateway_enabled
+        from core.config import is_pgvector_enabled
+
+        if is_pgvector_enabled() or is_ai_gateway_enabled():
+            from services.rag_bridge import _get_rag_service
+
+            return _get_rag_service()
+
         from ai.generation.rag_service import RAGService
 
         return RAGService()

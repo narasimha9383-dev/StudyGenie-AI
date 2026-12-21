@@ -623,28 +623,107 @@ class LocalLLMProvider(OpenAICompatibleProvider):
             return super().health_check()
         return bool(self.model)
 
+class AIGatewayProvider(LLMProvider):
+    """Vercel AI Gateway chat-completions provider (zero local ML deps)."""
+
+    name = "Vercel AI Gateway"
+
+    def __init__(
+        self,
+        *,
+        model: Optional[str] = None,
+        timeout: float = 55.0,
+        temperature: float = 0.2,
+        max_tokens: int = 1024,
+    ) -> None:
+        from core.config import get_ai_gateway_model
+
+        self.model = (model or get_ai_gateway_model()).strip() or get_ai_gateway_model()
+        self.timeout = timeout
+        self.default_temperature = temperature
+        self.default_max_tokens = max_tokens
+
+    def generate(
+        self,
+        prompt: str,
+        *,
+        temperature: Optional[float] = None,
+        max_tokens: Optional[int] = None,
+        system: Optional[str] = None,
+        images: Optional[List[str]] = None,
+        json_mode: bool = False,
+        timeout: Optional[float] = None,
+    ) -> str:
+        from core import ai_gateway
+
+        clean_prompt = OpenAICompatibleProvider._validate_prompt(prompt)
+        messages = OpenAICompatibleProvider._build_messages(clean_prompt, system, images)
+        temp = self.default_temperature if temperature is None else temperature
+        limit = self.default_max_tokens if max_tokens is None else max_tokens
+        req_timeout = self.timeout if timeout is None else timeout
+        try:
+            return ai_gateway.chat_completion(
+                messages,
+                model=self.model,
+                temperature=temp,
+                max_tokens=limit,
+                json_mode=json_mode,
+                timeout=req_timeout,
+            )
+        except ai_gateway.AIGatewayError as error:
+            raise LLMGenerationError(
+                str(error),
+                unavailable=error.unavailable,
+                timeout=error.timeout,
+                no_retry=error.no_retry,
+            ) from error
+
+    def health_check(self) -> bool:
+        try:
+            response = self.generate("Reply with exactly one word: OK.", temperature=0, max_tokens=8)
+            return bool(response.strip())
+        except LLMGenerationError:
+            logger.warning("%s health check failed.", self.name, exc_info=True)
+            return False
+
+
 class LLMService:
-    """Application-facing Qwen LLM service."""
+    """Application-facing Qwen / Vercel AI Gateway LLM service."""
 
     def __init__(
         self,
         client: Optional[Any] = None,
         provider_override: Optional[str] = None,
     ) -> None:
-        configured = (
-            provider_override.strip().lower()
-            if isinstance(provider_override, str) and provider_override.strip()
-            else os.getenv("LLM_PROVIDER", "qwen").strip().lower()
-        )
-        if configured and configured not in {"qwen", "local"}:
-            raise LLMConfigurationError("Only Qwen ('qwen' / 'local') is supported.")
+        from core.ai_gateway import is_ai_gateway_enabled
 
-        self.provider_key = "qwen"
-        self.local_enabled = True
+        if isinstance(provider_override, str) and provider_override.strip():
+            configured = provider_override.strip().lower()
+        else:
+            raw_env = os.getenv("LLM_PROVIDER", "").strip().lower()
+            configured = raw_env if raw_env else ("gateway" if is_ai_gateway_enabled() else "qwen")
+
         self.connect_timeout = _env_float("LLM_CONNECT_TIMEOUT", 10.0)
         self.request_timeout = _env_float("LLM_REQUEST_TIMEOUT", _env_float("LOCAL_LLM_TIMEOUT", 45.0))
         self.notes_timeout = _env_float("NOTES_LLM_TIMEOUT", max(self.request_timeout, 240.0))
 
+        if configured in {"gateway", "ai-gateway", "vercel"}:
+            self.provider_key = "gateway"
+            self.local_enabled = False
+            self.provider: LLMProvider = AIGatewayProvider(
+                model=os.getenv("AI_GATEWAY_MODEL", "").strip() or None,
+                timeout=max(self.request_timeout, 55.0),
+                temperature=_env_float("AI_GATEWAY_TEMPERATURE", _env_float("LOCAL_LLM_TEMPERATURE", 0.2)),
+                max_tokens=_env_int("AI_GATEWAY_MAX_TOKENS", _env_int("LOCAL_LLM_MAX_TOKENS", 1024)),
+            )
+            logger.info("LLM configured: provider=%s model=%s", self.provider.name, self.provider.model)
+            return
+
+        if configured not in {"qwen", "local"}:
+            raise LLMConfigurationError("Only Qwen ('qwen' / 'local') or Vercel AI Gateway ('gateway') is supported.")
+
+        self.provider_key = "qwen"
+        self.local_enabled = True
         self.provider = LocalLLMProvider(
             base_url=os.getenv("LOCAL_LLM_BASE_URL", ""),
             model=os.getenv("LOCAL_LLM_MODEL", DEFAULT_QWEN_MODEL),
@@ -757,6 +836,7 @@ except LLMConfigurationError:
     llm_service = None
 
 __all__ = [
+    "AIGatewayProvider",
     "LLMConfigurationError",
     "LLMGenerationError",
     "LLMProvider",

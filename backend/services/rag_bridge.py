@@ -62,25 +62,54 @@ def normalize_conversation_history(history: Any) -> list[dict[str, str]]:
     return result
 
 
+class _NoOpReranker:
+    """Lightweight reranker for serverless builds without CrossEncoder/PyTorch."""
+
+    def rerank(self, _query: str, results, top_k: int = 5):
+        items = list(results or [])
+        return items[:max(0, int(top_k))]
+
+
 def get_configured_provider() -> str:
+    from core.ai_gateway import is_ai_gateway_enabled
+
+    if is_ai_gateway_enabled():
+        return "gateway"
     provider = os.getenv("LLM_PROVIDER", "qwen").strip().lower()
-    if provider in {"", "local", "qwen"}:
-        return "qwen"
+    if provider in {"gateway", "ai-gateway", "vercel"}:
+        return "gateway"
     return "qwen"
 
 
 def _get_rag_service(provider: str | None = None):
     from ai.generation.llm_service import LLMService
     from ai.generation.rag_service import RAGService
-    from ai.retrieval.retrieval_service import retrieval_service
+    from core.config import is_pgvector_enabled
 
     key = (provider or get_configured_provider()).strip().lower()
+    if key in {"ai-gateway", "vercel"}:
+        key = "gateway"
+    use_pgvector = is_pgvector_enabled()
+    cache_id = f"{key}:{'pgvector' if use_pgvector else 'chroma'}"
     with _RAG_LOCK:
-        svc = _RAG_INSTANCES.get(key)
+        svc = _RAG_INSTANCES.get(cache_id)
         if svc is None:
-            llm = LLMService(provider_override=key if provider else None)
-            svc = RAGService(retrieval_service=retrieval_service, llm_service=llm)
-            _RAG_INSTANCES[key] = svc
+            if use_pgvector:
+                from core.pgvector_store import get_pgvector_store
+
+                retrieval = get_pgvector_store()
+                reranker = _NoOpReranker()
+            else:
+                from ai.retrieval.retrieval_service import retrieval_service as retrieval
+
+                reranker = None
+            llm = LLMService(provider_override=key if (provider or key == "gateway") else None)
+            svc = RAGService(
+                retrieval_service=retrieval,
+                reranker_service=reranker,
+                llm_service=llm,
+            )
+            _RAG_INSTANCES[cache_id] = svc
         return svc
 
 

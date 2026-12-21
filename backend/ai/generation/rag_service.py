@@ -30,7 +30,13 @@ from dotenv import load_dotenv
 
 from ai.core.logger import get_logger
 
-from ai.retrieval.retrieval_service import (RetrievalService, RetrievalError)
+try:
+    from ai.retrieval.retrieval_service import (RetrievalService, RetrievalError)
+except ImportError:  # Serverless builds omit chromadb / sentence-transformers
+    RetrievalService = None  # type: ignore[assignment,misc]
+
+    class RetrievalError(RuntimeError):  # type: ignore[no-redef]
+        """Fallback retrieval error when local RetrievalService deps are absent."""
 
 from ai.retrieval.hybrid_search import HybridSearch
 from ai.retrieval.reranker_service import RerankerService
@@ -177,7 +183,14 @@ class RAGService:
 
         # Initialize Services
 
-        self.retrieval_service = (retrieval_service or RetrievalService())
+        if retrieval_service is not None:
+            self.retrieval_service = retrieval_service
+        elif RetrievalService is not None:
+            self.retrieval_service = RetrievalService()
+        else:
+            raise RAGServiceError(
+                "Local RetrievalService is unavailable; pass a cloud retrieval adapter."
+            )
 
         self.hybrid_search = (hybrid_search or HybridSearch())
 
@@ -1577,8 +1590,10 @@ class RAGService:
                         timings=timings,
                     )
                 )
-            except RetrievalError as error:
-                # A retrieval-infrastructure failure (Chroma / embedding model)
+            except Exception as error:
+                if not (isinstance(error, RetrievalError) or getattr(error, "is_retrieval_error", False)):
+                    raise
+                # A retrieval-infrastructure failure (Chroma / pgvector / embedding model)
                 # must be distinguishable in diagnostics and must NEVER be
                 # silently reported as "no information found" or downgraded to
                 # an LLM-only answer. Log only the exception type (no message,

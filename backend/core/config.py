@@ -79,6 +79,40 @@ def is_postgres_enabled() -> bool:
     return url.startswith("postgresql://") or url.startswith("postgres://")
 
 
+def is_pgvector_enabled() -> bool:
+    backend = os.getenv("VECTOR_STORE_BACKEND", "").strip().lower()
+    if backend == "chroma":
+        return False
+    if backend == "pgvector":
+        return is_postgres_enabled()
+    return IS_VERCEL and is_postgres_enabled()
+
+
+def get_ai_gateway_model() -> str:
+    return os.getenv("AI_GATEWAY_MODEL", "google/gemini-2.5-flash-lite").strip() or "google/gemini-2.5-flash-lite"
+
+
+def get_ai_gateway_embedding_model() -> str:
+    return os.getenv("AI_GATEWAY_EMBEDDING_MODEL", "openai/text-embedding-3-small").strip() or "openai/text-embedding-3-small"
+
+
+def get_pgvector_dimension() -> int:
+    try:
+        return max(1, int(os.getenv("PGVECTOR_DIMENSION", "1536")))
+    except (TypeError, ValueError):
+        return 1536
+
+
+def get_embedding_provider_info() -> tuple[str, int]:
+    if is_pgvector_enabled():
+        return get_ai_gateway_embedding_model(), get_pgvector_dimension()
+    try:
+        local_dim = max(1, int(os.getenv("VECTOR_DIMENSION", "384")))
+    except (TypeError, ValueError):
+        local_dim = 384
+    return os.getenv("EMBEDDING_MODEL", "sentence-transformers/all-MiniLM-L6-v2").strip(), local_dim
+
+
 def get_jwt_secret() -> str:
     return os.getenv("JWT_SECRET", "").strip()
 
