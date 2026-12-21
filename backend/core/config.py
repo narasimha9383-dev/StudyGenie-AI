@@ -17,8 +17,13 @@ else:
     load_dotenv()
 
 
+IS_VERCEL = bool(os.getenv("VERCEL"))
+
+
 def resolve_chroma_directory() -> str:
     """Resolve a single canonical ChromaDB directory regardless of cwd."""
+    if IS_VERCEL:
+        return "/tmp/studygenie-chroma"
     raw = os.getenv("CHROMA_PERSIST_DIRECTORY", "").strip()
     if raw:
         candidate = Path(raw).expanduser()
@@ -39,7 +44,7 @@ def resolve_chroma_directory() -> str:
 CHROMA_PERSIST_DIR = resolve_chroma_directory()
 os.environ["CHROMA_PERSIST_DIRECTORY"] = CHROMA_PERSIST_DIR
 
-UPLOAD_ROOT = (BACKEND_ROOT / "uploads").resolve()
+UPLOAD_ROOT = Path("/tmp/studygenie-uploads") if IS_VERCEL else (BACKEND_ROOT / "uploads").resolve()
 PDF_UPLOAD_DIR = UPLOAD_ROOT / "pdfs"
 GENERATED_UPLOAD_DIR = UPLOAD_ROOT / "generated"
 OCR_UPLOAD_DIR = UPLOAD_ROOT / "ocr"

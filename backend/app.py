@@ -96,6 +96,10 @@ def create_app(*, testing: bool = False) -> Flask:
     return app
 
 
+# WSGI entrypoint for Vercel Functions / Gunicorn (`app:app`).
+app = create_app()
+
+
 def main() -> None:
     try:
         init_db()
