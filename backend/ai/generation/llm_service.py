@@ -707,7 +707,7 @@ class LLMService:
         self.request_timeout = _env_float("LLM_REQUEST_TIMEOUT", _env_float("LOCAL_LLM_TIMEOUT", 45.0))
         self.notes_timeout = _env_float("NOTES_LLM_TIMEOUT", max(self.request_timeout, 240.0))
 
-        if configured in {"gateway", "ai-gateway", "vercel"}:
+        if configured in {"gateway", "ai-gateway", "vercel", "gemini"}:
             self.provider_key = "gateway"
             self.local_enabled = False
             self.provider: LLMProvider = AIGatewayProvider(

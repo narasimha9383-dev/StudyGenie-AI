@@ -89,11 +89,21 @@ def is_pgvector_enabled() -> bool:
 
 
 def get_ai_gateway_model() -> str:
-    return os.getenv("AI_GATEWAY_MODEL", "google/gemini-2.5-flash-lite").strip() or "google/gemini-2.5-flash-lite"
+    explicit = os.getenv("AI_GATEWAY_MODEL", "").strip()
+    if explicit:
+        return explicit
+    if os.getenv("GEMINI_API_KEY", "").strip() or "generativelanguage.googleapis.com" in os.getenv("AI_GATEWAY_BASE_URL", "").lower():
+        return "gemini-2.5-flash"
+    return "google/gemini-2.5-flash-lite"
 
 
 def get_ai_gateway_embedding_model() -> str:
-    return os.getenv("AI_GATEWAY_EMBEDDING_MODEL", "openai/text-embedding-3-small").strip() or "openai/text-embedding-3-small"
+    explicit = os.getenv("AI_GATEWAY_EMBEDDING_MODEL", "").strip()
+    if explicit:
+        return explicit
+    if os.getenv("GEMINI_API_KEY", "").strip() or "generativelanguage.googleapis.com" in os.getenv("AI_GATEWAY_BASE_URL", "").lower():
+        return "gemini-embedding-001"
+    return "openai/text-embedding-3-small"
 
 
 def get_pgvector_dimension() -> int:

@@ -74,10 +74,34 @@ class TestBlobStorage(unittest.TestCase):
 class TestAIGateway(unittest.TestCase):
     def test_token_prefers_flask_oidc_header_over_env(self) -> None:
         app = Flask(__name__)
-        with patch.dict(os.environ, {"AI_GATEWAY_API_KEY": "env-key", "VERCEL_OIDC_TOKEN": "env-oidc"}, clear=False):
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "", "AI_GATEWAY_BASE_URL": "", "AI_GATEWAY_API_KEY": "env-key", "VERCEL_OIDC_TOKEN": "env-oidc"}, clear=False):
             with app.test_request_context("/", headers={"x-vercel-oidc-token": "req-oidc"}):
                 self.assertEqual(ai_gateway.resolve_ai_gateway_token(), "req-oidc")
             self.assertEqual(ai_gateway.resolve_ai_gateway_token(), "env-key")
+
+    def test_gemini_mode_uses_free_endpoint_and_dimensions(self) -> None:
+        captured: dict = {}
+
+        def fake_post(endpoint: str, body: dict, *, timeout: float) -> dict:
+            captured["endpoint"] = endpoint
+            captured["body"] = body
+            return {"data": [{"index": 0, "embedding": [3.0, 4.0]}]}
+
+        with patch.dict(
+            os.environ,
+            {
+                "GEMINI_API_KEY": "test-gemini-key",
+                "AI_GATEWAY_BASE_URL": "",
+                "PGVECTOR_DIMENSION": "1536",
+            },
+            clear=False,
+        ), patch.object(ai_gateway, "_post_json", side_effect=fake_post):
+            self.assertEqual(ai_gateway.get_base_url(), ai_gateway.GEMINI_OPENAI_BASE_URL)
+            self.assertEqual(ai_gateway.resolve_ai_gateway_token(), "test-gemini-key")
+            vecs = ai_gateway.embed_texts(["hello"], model="gemini-embedding-001")
+        self.assertEqual(captured["endpoint"], "/embeddings")
+        self.assertEqual(captured["body"]["dimensions"], 1536)
+        self.assertAlmostEqual(vecs[0][0], 0.6, places=6)
 
     def test_embed_texts_normalizes_and_orders(self) -> None:
         payload = {
@@ -103,13 +127,13 @@ class TestAIGateway(unittest.TestCase):
             hdrs=None,  # type: ignore[arg-type]
             fp=io.BytesIO(json.dumps({"error": {"message": f"insufficient funds for {secret}"}}).encode("utf-8")),
         )
-        with patch.dict(os.environ, {"AI_GATEWAY_API_KEY": secret}, clear=False), \
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "", "AI_GATEWAY_BASE_URL": "", "AI_GATEWAY_API_KEY": secret}, clear=False), \
              patch.object(ai_gateway, "urlopen", side_effect=err):
             with self.assertRaises(ai_gateway.AIGatewayError) as ctx:
                 ai_gateway.chat_completion([{"role": "user", "content": "hi"}])
         self.assertEqual(ctx.exception.status_code, 402)
         self.assertTrue(ctx.exception.no_retry)
-        self.assertIn("credits", str(ctx.exception).lower())
+        self.assertIn("402", str(ctx.exception))
         self.assertNotIn(secret, str(ctx.exception))
 
 

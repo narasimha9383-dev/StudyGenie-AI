@@ -26,6 +26,7 @@ from core.config import (
 logger = logging.getLogger("StudyGenie.AIGateway")
 
 DEFAULT_BASE_URL = "https://ai-gateway.vercel.sh/v1"
+GEMINI_OPENAI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
 _EMBED_BATCH_SIZE = 64
 
 
@@ -48,12 +49,35 @@ class AIGatewayError(RuntimeError):
         self.no_retry = no_retry
 
 
+def _using_gemini_endpoint() -> bool:
+    explicit_base = os.getenv("AI_GATEWAY_BASE_URL", "").strip().lower()
+    if "generativelanguage.googleapis.com" in explicit_base:
+        return True
+    if explicit_base:
+        return False
+    return bool(os.getenv("GEMINI_API_KEY", "").strip())
+
+
 def get_base_url() -> str:
-    return (os.getenv("AI_GATEWAY_BASE_URL", DEFAULT_BASE_URL).strip() or DEFAULT_BASE_URL).rstrip("/")
+    explicit = os.getenv("AI_GATEWAY_BASE_URL", "").strip()
+    if explicit:
+        return explicit.rstrip("/")
+    if os.getenv("GEMINI_API_KEY", "").strip():
+        return GEMINI_OPENAI_BASE_URL
+    return DEFAULT_BASE_URL
 
 
 def resolve_ai_gateway_token() -> str:
-    """Resolve the best available AI Gateway bearer token without caching request tokens."""
+    """Resolve the best available bearer token without caching request tokens."""
+    if _using_gemini_endpoint():
+        gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
+        if gemini_key:
+            return gemini_key
+        env_key = os.getenv("AI_GATEWAY_API_KEY", "").strip()
+        if env_key:
+            return env_key
+        return ""
+
     try:
         from flask import has_request_context, request
 
@@ -73,12 +97,14 @@ def resolve_ai_gateway_token() -> str:
 
 def is_ai_gateway_enabled() -> bool:
     provider = os.getenv("LLM_PROVIDER", "").strip().lower()
-    if provider in {"gateway", "ai-gateway", "vercel"}:
+    if provider in {"gateway", "ai-gateway", "vercel", "gemini"}:
         return True
     if provider in {"qwen", "local"}:
         return False
     flag = os.getenv("AI_GATEWAY_ENABLED", "").strip().lower()
     if flag in {"1", "true", "yes", "on"}:
+        return True
+    if os.getenv("GEMINI_API_KEY", "").strip():
         return True
     return IS_VERCEL
 
@@ -90,8 +116,14 @@ def _redact(text: str, token: str) -> str:
 
 
 def _friendly_http_error(status: int, detail: str) -> tuple[str, bool]:
-    """Return ``(message, no_retry)`` for common AI Gateway HTTP status codes."""
+    """Return ``(message, no_retry)`` for common provider HTTP status codes."""
+    provider = "Gemini API" if _using_gemini_endpoint() else "AI Gateway"
     if status == 401:
+        if _using_gemini_endpoint():
+            return (
+                "Gemini API authentication failed. Verify GEMINI_API_KEY in Vercel Environment Variables.",
+                True,
+            )
         return (
             "Vercel AI Gateway authentication failed. Ensure OIDC is enabled on Vercel "
             "or set AI_GATEWAY_API_KEY.",
@@ -99,21 +131,20 @@ def _friendly_http_error(status: int, detail: str) -> tuple[str, bool]:
         )
     if status == 402:
         return (
-            "Vercel AI Gateway credits required. Add credits or connect a BYOK provider "
-            "key in your Vercel dashboard under AI Gateway.",
+            f"{provider} rejected the request (402): {detail or 'Payment required.'}",
             True,
         )
     if status == 403:
         return (
-            f"Vercel AI Gateway rejected the request (403): {detail or 'Forbidden'}",
+            f"{provider} rejected the request (403): {detail or 'Forbidden'}",
             True,
         )
     if status == 429:
         return (
-            "Vercel AI Gateway rate limit exceeded. Please try again shortly.",
+            f"{provider} rate limit exceeded. Please try again shortly.",
             False,
         )
-    return (f"Vercel AI Gateway HTTP error {status}: {detail}", status < 500)
+    return (f"{provider} HTTP error {status}: {detail}", status < 500)
 
 
 def _extract_error_detail(error: HTTPError, token: str) -> str:
@@ -133,8 +164,16 @@ def _extract_error_detail(error: HTTPError, token: str) -> str:
 def _post_json(endpoint: str, body: Dict[str, Any], *, timeout: float) -> Dict[str, Any]:
     token = resolve_ai_gateway_token()
     if not token:
+        if _using_gemini_endpoint():
+            raise AIGatewayError(
+                "GEMINI_API_KEY is missing. Create a free key at https://aistudio.google.com/apikey "
+                "and add it as GEMINI_API_KEY in Vercel Environment Variables.",
+                status_code=401,
+                unavailable=True,
+                no_retry=True,
+            )
         raise AIGatewayError(
-            "Vercel AI Gateway token is missing. Deploy on Vercel with OIDC enabled or set AI_GATEWAY_API_KEY.",
+            "Vercel AI Gateway token is missing. Set GEMINI_API_KEY or AI_GATEWAY_API_KEY.",
             status_code=401,
             unavailable=True,
             no_retry=True,
@@ -214,9 +253,14 @@ def embed_texts(
 
     for start in range(0, len(clean), _EMBED_BATCH_SIZE):
         batch = clean[start:start + _EMBED_BATCH_SIZE]
+        req_body: Dict[str, Any] = {"model": active_model, "input": batch}
+        if _using_gemini_endpoint():
+            from core.config import get_pgvector_dimension
+
+            req_body["dimensions"] = get_pgvector_dimension()
         payload = _post_json(
             "/embeddings",
-            {"model": active_model, "input": batch},
+            req_body,
             timeout=timeout,
         )
         data = payload.get("data")
