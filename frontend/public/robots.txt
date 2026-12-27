@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://studygenie-ai-orpin.vercel.app/sitemap.xml
