@@ -69,10 +69,10 @@ def _handle_delivery_outcome(delivery, *, purpose: str):
     if delivery.ok:
         return
     if delivery.permanent_recipient:
-        raise APIError(delivery.error_message, 400, code="permanent_recipient")
+        raise APIError(delivery.error_message, 400, code="permanent_recipient", expose=True)
     if delivery.uncertain:
-        raise APIError(delivery.error_message, 504, code="email_delivery_uncertain")
-    raise APIError(delivery.error_message, 503, code="email_delivery_failed")
+        raise APIError(delivery.error_message, 504, code="email_delivery_uncertain", expose=True)
+    raise APIError(delivery.error_message, 503, code="email_delivery_failed", expose=True)
 
 
 @auth_bp.post("/register")

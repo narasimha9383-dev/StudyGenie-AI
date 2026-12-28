@@ -450,7 +450,11 @@ class EmailService:
                 )
 
         duration_ms = int((time.monotonic() - start) * 1000)
-        safe_final = "We could not deliver your email right now because all email services are unavailable. Please try again shortly."
+        attempted_real = any(a.get("outcome") not in {"skipped_unconfigured", "skipped_disabled"} for a in attempts)
+        if not attempted_real:
+            safe_final = "Email verification is temporarily unavailable because no email provider is configured yet."
+        else:
+            safe_final = "We could not deliver your verification email right now. Please try again shortly."
         self._write_log(
             request_id=request_id,
             to_email=clean_to,
