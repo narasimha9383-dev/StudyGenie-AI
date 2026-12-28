@@ -76,6 +76,18 @@ def init_db() -> Database | PostgresDatabase:
     db.documentchunks.create_index([("user", ASCENDING), ("chunkId", ASCENDING)], unique=True)
 
     db.plannertasks.create_index([("user", ASCENDING), ("date", ASCENDING), ("startTime", ASCENDING)])
+
+    db.otpchallenges.create_index([("email", ASCENDING), ("purpose", ASCENDING), ("createdAt", DESCENDING)])
+    db.otpchallenges.create_index([("expiresAt", ASCENDING)])
+
+    db.emailproviders.create_index([("key", ASCENDING)], unique=True)
+    db.emailproviders.create_index([("priority", ASCENDING)])
+
+    db.emaillogs.create_index([("createdAt", DESCENDING)])
+    db.emaillogs.create_index([("providerUsed", ASCENDING), ("createdAt", DESCENDING)])
+
+    db.emailratelimits.create_index([("key", ASCENDING)], unique=True)
+    db.emailratelimits.create_index([("expiresAt", ASCENDING)])
     return db
 
 

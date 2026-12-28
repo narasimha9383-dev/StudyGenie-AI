@@ -1,4 +1,5 @@
 import { createContext, useEffect, useState } from "react";
+import api from "../api/axios";
 import { firebaseLogout } from "../services/firebaseAuth";
 
 export const AuthContext = createContext();
@@ -14,7 +15,7 @@ function AuthProvider({ children }) {
     return readStoredUser();
   });
 
-  const isAuthenticated = Boolean((localStorage.getItem("token") || sessionStorage.getItem("token")) && user);
+  const isAuthenticated = Boolean(user);
 
   const login = (userData, token, persist = true) => {
     if (!token) {
@@ -27,12 +28,13 @@ function AuthProvider({ children }) {
     const otherStorage = persist ? sessionStorage : localStorage;
     otherStorage.removeItem("token");
     otherStorage.removeItem("user");
-    if (token) storage.setItem("token", token);
+    storage.setItem("token", token);
     storage.setItem("user", JSON.stringify(userData));
     setUser(userData);
   };
 
   const logout = () => {
+    api.post("/auth/logout").catch(() => {});
     firebaseLogout().catch(() => {});
     localStorage.removeItem("user");
     localStorage.removeItem("token");
@@ -42,8 +44,15 @@ function AuthProvider({ children }) {
   };
 
   useEffect(() => {
-    window.addEventListener("studygenie:unauthorized", logout);
-    return () => window.removeEventListener("studygenie:unauthorized", logout);
+    const clearSession = () => {
+      localStorage.removeItem("user");
+      localStorage.removeItem("token");
+      sessionStorage.removeItem("user");
+      sessionStorage.removeItem("token");
+      setUser(null);
+    };
+    window.addEventListener("studygenie:unauthorized", clearSession);
+    return () => window.removeEventListener("studygenie:unauthorized", clearSession);
   }, []);
 
   return (

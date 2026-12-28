@@ -155,6 +155,8 @@ class FakeCollection:
             if _matches(doc, query):
                 for k, v in update.get("$set", {}).items():
                     _set_nested(doc, k, v)
+                for k in update.get("$unset", {}):
+                    doc.pop(k, None)
                 for k, v in update.get("$inc", {}).items():
                     doc[k] = (doc.get(k) or 0) + v
                 for k, v in update.get("$push", {}).items():
@@ -165,6 +167,17 @@ class FakeCollection:
                         doc[k].append(copy.deepcopy(v))
                 return _UpdateResult(1)
         return _UpdateResult(0)
+
+    def update_many(self, query: dict, update: dict):
+        matched = 0
+        for doc in self.docs:
+            if _matches(doc, query):
+                for k, v in update.get("$set", {}).items():
+                    _set_nested(doc, k, v)
+                for k in update.get("$unset", {}):
+                    doc.pop(k, None)
+                matched += 1
+        return _UpdateResult(matched)
 
     def count_documents(self, query: dict | None = None) -> int:
         return sum(1 for doc in self.docs if _matches(doc, query))
@@ -206,6 +219,10 @@ class FakeDB:
         self.chats = FakeCollection()
         self.documentchunks = FakeCollection()
         self.plannertasks = FakeCollection()
+        self.otpchallenges = FakeCollection()
+        self.emailproviders = FakeCollection()
+        self.emaillogs = FakeCollection()
+        self.emailratelimits = FakeCollection()
 
 
 class FlaskBackendTest(unittest.TestCase):
@@ -213,10 +230,23 @@ class FlaskBackendTest(unittest.TestCase):
         self.fake_db = FakeDB()
         self.prev_db = core_db._db
         core_db._db = self.fake_db
+        self._sent_otps: dict[tuple[str, str], str] = {}
+        from services.email_service import EmailDeliveryResult, set_email_service_for_testing
+
+        parent = self
+
+        class _StubEmailService:
+            def send_otp_email(self, *, to_email, user_name, otp_code, purpose, expiry_minutes=5):
+                parent._sent_otps[(to_email.lower(), purpose)] = otp_code
+                return EmailDeliveryResult(ok=True, status="sent", provider_used="brevo", request_id="stub")
+
+        self._set_email_svc = set_email_service_for_testing
+        self._set_email_svc(_StubEmailService())
         self.app = create_app(testing=True)
         self.client = self.app.test_client()
 
     def tearDown(self):
+        self._set_email_svc(None)
         core_db._db = self.prev_db
 
     def _register_and_headers(self, email: str = "student@example.com") -> tuple[str, dict[str, str]]:
@@ -232,7 +262,14 @@ class FlaskBackendTest(unittest.TestCase):
             },
         )
         self.assertEqual(resp.status_code, 201, resp.get_data(as_text=True))
-        data = resp.get_json()
+        self.assertTrue(resp.get_json()["requiresOtp"])
+        otp = self._sent_otps[(email.lower(), "register")]
+        verify = self.client.post(
+            "/api/auth/verify-registration-otp",
+            json={"email": email, "otp": otp},
+        )
+        self.assertEqual(verify.status_code, 200, verify.get_data(as_text=True))
+        data = verify.get_json()
         self.assertNotIn("password", data["user"])
         return data["user"]["_id"], {"Authorization": f"Bearer {data['token']}"}
 
@@ -257,7 +294,14 @@ class FlaskBackendTest(unittest.TestCase):
             json={"email": "student@example.com", "password": "Password123!"},
         )
         self.assertEqual(login.status_code, 200)
-        self.assertNotIn("password", login.get_json()["user"])
+        self.assertTrue(login.get_json()["requiresOtp"])
+        login_otp = self._sent_otps[("student@example.com", "login")]
+        verified = self.client.post(
+            "/api/auth/verify-login-otp",
+            json={"email": "student@example.com", "otp": login_otp},
+        )
+        self.assertEqual(verified.status_code, 200)
+        self.assertNotIn("password", verified.get_json()["user"])
 
         profile = self.client.get("/api/user/profile", headers=headers)
         self.assertEqual(profile.status_code, 200)

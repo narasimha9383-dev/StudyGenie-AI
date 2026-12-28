@@ -67,7 +67,11 @@ def get_port() -> int:
 
 
 def get_mongo_uri() -> str:
-    return os.getenv("MONGO_URI", "mongodb://127.0.0.1:27017/studygenie-ai").strip()
+    return (
+        os.getenv("MONGO_URI", "")
+        or os.getenv("MONGODB_URI", "")
+        or "mongodb://127.0.0.1:27017/studygenie-ai"
+    ).strip()
 
 
 def get_database_url() -> str:
@@ -124,7 +128,69 @@ def get_embedding_provider_info() -> tuple[str, int]:
 
 
 def get_jwt_secret() -> str:
-    return os.getenv("JWT_SECRET", "").strip()
+    return (os.getenv("JWT_SECRET", "") or os.getenv("SESSION_SECRET", "")).strip()
+
+
+def get_otp_hash_secret() -> str:
+    return (
+        os.getenv("OTP_HASH_SECRET", "")
+        or os.getenv("SESSION_SECRET", "")
+        or os.getenv("JWT_SECRET", "")
+    ).strip()
+
+
+def is_production_env() -> bool:
+    return (
+        os.getenv("FLASK_ENV", "").strip().lower() == "production"
+        or os.getenv("NODE_ENV", "").strip().lower() == "production"
+        or IS_VERCEL
+    )
+
+
+def get_session_cookie_name() -> str:
+    return os.getenv("SESSION_COOKIE_NAME", "studygenie_session").strip() or "studygenie_session"
+
+
+def get_session_cookie_secure() -> bool:
+    raw = os.getenv("SESSION_COOKIE_SECURE", "").strip().lower()
+    if raw in {"true", "1", "yes"}:
+        return True
+    if raw in {"false", "0", "no"}:
+        return False
+    return is_production_env()
+
+
+def get_session_cookie_samesite() -> str:
+    raw = os.getenv("SESSION_COOKIE_SAMESITE", "Lax").strip().capitalize()
+    return raw if raw in {"Lax", "Strict", "None"} else "Lax"
+
+
+def get_admin_emails() -> set[str]:
+    raw = os.getenv("ADMIN_EMAILS", "")
+    return {item.strip().lower() for item in raw.split(",") if item.strip()}
+
+
+def get_email_from() -> tuple[str, str]:
+    """Return (email_address, display_name) for outbound emails."""
+    addr = (os.getenv("EMAIL_FROM_ADDRESS", "") or os.getenv("SMTP_FROM_ADDRESS", "")).strip()
+    name = (os.getenv("EMAIL_FROM_NAME", "") or "StudyGenie AI").strip()
+    if not addr:
+        raw_from = os.getenv("EMAIL_FROM", os.getenv("SMTP_FROM", "")).strip()
+        if "<" in raw_from and ">" in raw_from:
+            prefix, rest = raw_from.split("<", 1)
+            addr = rest.split(">", 1)[0].strip()
+            if prefix.strip():
+                name = prefix.strip().strip('"')
+        elif "@" in raw_from:
+            addr = raw_from
+    return addr or "no-reply@studygenie-ai.local", name
+
+
+def get_email_timeout_seconds() -> float:
+    try:
+        return max(2.0, min(30.0, float(os.getenv("EMAIL_PROVIDER_TIMEOUT_SECONDS", "10"))))
+    except (TypeError, ValueError):
+        return 10.0
 
 
 def get_jwt_expires_days() -> int:

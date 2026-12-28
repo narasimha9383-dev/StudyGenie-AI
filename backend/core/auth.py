@@ -11,24 +11,65 @@ from typing import Any, Callable
 import jwt
 from flask import g, request
 
-from core.config import get_jwt_expires_days, get_jwt_secret
+from core.config import (
+    get_admin_emails,
+    get_jwt_expires_days,
+    get_jwt_secret,
+    get_session_cookie_name,
+    get_session_cookie_samesite,
+    get_session_cookie_secure,
+)
 from core.db import get_db, serialize_doc, to_object_id
 from core.errors import APIError
 
 _firebase_app = None
 
+_SENSITIVE_USER_FIELDS = {
+    "password",
+    "passwordResetToken",
+    "passwordResetExpires",
+    "passwordResetProofHash",
+    "passwordResetProofExpires",
+}
 
-def generate_token(user_id: Any) -> str:
+
+def generate_token(user_id: Any, *, token_version: int = 0) -> str:
     secret = get_jwt_secret()
     if not secret:
-        raise APIError("JWT_SECRET must be configured before issuing tokens.", 500)
+        raise APIError("JWT_SECRET or SESSION_SECRET must be configured before issuing tokens.", 500)
     now = datetime.now(timezone.utc)
     payload = {
         "id": str(user_id),
+        "tv": int(token_version or 0),
         "iat": now,
         "exp": now + timedelta(days=get_jwt_expires_days()),
     }
     return jwt.encode(payload, secret, algorithm="HS256")
+
+
+def set_session_cookie(response, token: str) -> None:
+    """Attach a secure HTTP-only session cookie to a Flask response."""
+    max_age = get_jwt_expires_days() * 86400
+    response.set_cookie(
+        key=get_session_cookie_name(),
+        value=token,
+        max_age=max_age,
+        httponly=True,
+        secure=get_session_cookie_secure(),
+        samesite=get_session_cookie_samesite(),
+        path="/",
+    )
+
+
+def clear_session_cookie(response) -> None:
+    """Clear the HTTP-only session cookie."""
+    response.delete_cookie(
+        key=get_session_cookie_name(),
+        httponly=True,
+        secure=get_session_cookie_secure(),
+        samesite=get_session_cookie_samesite(),
+        path="/",
+    )
 
 
 def decode_token(token: str) -> dict[str, Any]:
@@ -46,7 +87,7 @@ def sanitize_user(user: dict[str, Any]) -> dict[str, Any]:
     cleaned = {
         k: v
         for k, v in user.items()
-        if k not in {"password", "passwordResetToken", "passwordResetExpires"}
+        if k not in _SENSITIVE_USER_FIELDS
     }
     serialized = serialize_doc(cleaned) or {}
     if "_id" in serialized and "id" not in serialized:
@@ -54,32 +95,51 @@ def sanitize_user(user: dict[str, Any]) -> dict[str, Any]:
     return serialized
 
 
+def is_admin_user(user: dict[str, Any]) -> bool:
+    if not user:
+        return False
+    if str(user.get("role", "")).lower() == "admin":
+        return True
+    email = str(user.get("email", "")).strip().lower()
+    return bool(email and email in get_admin_emails())
+
+
 def public_user(user: dict[str, Any]) -> dict[str, Any]:
     uid = str(user["_id"])
+    role = "admin" if is_admin_user(user) else user.get("role", "user")
     return {
         "_id": uid,
         "id": uid,
         "name": user.get("name", ""),
         "email": user.get("email", ""),
         "avatar": user.get("avatar", ""),
-        "role": user.get("role", "user"),
+        "role": role,
         "authProvider": user.get("authProvider", "local"),
+        "emailVerified": bool(user.get("emailVerified", user.get("accountStatus") != "pending_verification")),
+        "accountStatus": user.get("accountStatus", "active"),
         "college": user.get("college", ""),
         "course": user.get("course", ""),
         "year": user.get("year", ""),
     }
 
 
+def _extract_request_token() -> str:
+    """Read auth token from HTTP-only session cookie first, then Bearer header."""
+    cookie_token = (request.cookies.get(get_session_cookie_name()) or "").strip()
+    if cookie_token:
+        return cookie_token
+    auth_header = request.headers.get("Authorization", "")
+    if auth_header.startswith("Bearer "):
+        return auth_header.split(" ", 1)[1].strip()
+    return ""
+
+
 def require_auth(fn: Callable[..., Any]) -> Callable[..., Any]:
-    """Express-compatible Bearer JWT authentication middleware."""
+    """Authenticate requests via HTTP-only session cookie or Bearer JWT."""
 
     @wraps(fn)
     def wrapper(*args: Any, **kwargs: Any):
-        auth_header = request.headers.get("Authorization", "")
-        if not auth_header.startswith("Bearer "):
-            raise APIError("Access denied. No token provided.", 401)
-
-        token = auth_header.split(" ", 1)[1].strip()
+        token = _extract_request_token()
         if not token:
             raise APIError("Access denied. No token provided.", 401)
 
@@ -95,14 +155,33 @@ def require_auth(fn: Callable[..., Any]) -> Callable[..., Any]:
 
         user = get_db().users.find_one(
             {"_id": oid},
-            {"password": 0, "passwordResetToken": 0, "passwordResetExpires": 0},
+            {field: 0 for field in _SENSITIVE_USER_FIELDS},
         )
         if not user:
             raise APIError("User not found.", 401)
+        if user.get("accountStatus") == "suspended":
+            raise APIError("This account has been suspended.", 403)
+        if user.get("accountStatus") == "pending_verification":
+            raise APIError("Please verify your email address before signing in.", 403)
+        if int(decoded.get("tv") or 0) != int(user.get("tokenVersion") or 0):
+            raise APIError("Your session is no longer valid. Please sign in again.", 401)
 
         g.user = user
         g.user_id = str(user["_id"])
         g.user_oid = user["_id"]
+        return fn(*args, **kwargs)
+
+    return wrapper
+
+
+def require_admin(fn: Callable[..., Any]) -> Callable[..., Any]:
+    """Require an authenticated administrator (role='admin' or ADMIN_EMAILS)."""
+
+    @wraps(fn)
+    @require_auth
+    def wrapper(*args: Any, **kwargs: Any):
+        if not is_admin_user(g.user):
+            raise APIError("Administrator access is required.", 403)
         return fn(*args, **kwargs)
 
     return wrapper

@@ -43,6 +43,9 @@ _INDEXED_STR_KEYS = (
     "passwordResetToken",
     "status",
     "date",
+    "key",
+    "purpose",
+    "requestId",
 )
 _KNOWN_COLLECTIONS = (
     "users",
@@ -53,6 +56,10 @@ _KNOWN_COLLECTIONS = (
     "flashcards",
     "chats",
     "plannertasks",
+    "otpchallenges",
+    "emailproviders",
+    "emaillogs",
+    "emailratelimits",
 )
 
 
@@ -233,6 +240,16 @@ def apply_update(doc: dict[str, Any], update: dict[str, Any]) -> dict[str, Any]:
         elif op == "$unset":
             for path in (fields or {}):
                 _unset_path(updated, path)
+        elif op == "$inc":
+            for path, value in (fields or {}).items():
+                exists, current = _get_path(updated, path)
+                base = current if exists and isinstance(current, (int, float)) else 0
+                _set_path(updated, path, base + value)
+        elif op == "$setOnInsert":
+            for path, value in (fields or {}).items():
+                exists, _current = _get_path(updated, path)
+                if not exists:
+                    _set_path(updated, path, value)
         elif op == "$push":
             for path, value in (fields or {}).items():
                 exists, current = _get_path(updated, path)

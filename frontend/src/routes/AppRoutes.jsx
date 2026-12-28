@@ -20,6 +20,7 @@ import Settings from "../pages/Settings";
 import Analytics from "../pages/Analytics";
 import Planner from "../pages/Planner";
 import Notifications from "../pages/Notifications";
+import AdminEmailDashboard from "../pages/AdminEmailDashboard";
 import NotFound from "../pages/NotFound";
 
 import DashboardLayout from "../layouts/DashboardLayout";
@@ -69,6 +70,8 @@ function AppRoutes() {
           <Route path="/planner" element={<Planner />} />
 
           <Route path="/notifications" element={<Notifications />} />
+
+          <Route path="/admin/email" element={<AdminEmailDashboard />} />
         </Route>
       </Route>
       <Route path="*" element={<NotFound />} />

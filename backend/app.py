@@ -23,6 +23,7 @@ from core.blob_storage import is_blob_enabled
 from core.config import CHROMA_PERSIST_DIR, get_ai_gateway_model, get_port, is_pgvector_enabled
 from core.db import close_db, get_db_backend_name, init_db
 from core.errors import register_error_handlers
+from routes.admin_email_routes import admin_email_bp
 from routes.auth_routes import auth_bp
 from routes.chat_routes import chat_bp
 from routes.flashcard_routes import flashcard_bp
@@ -74,7 +75,7 @@ def create_app(*, testing: bool = False) -> Flask:
     CORS(app, origins=_allowed_origins(), supports_credentials=True)
     register_error_handlers(app)
 
-    for bp in (auth_bp, pdf_bp, user_bp, chat_bp, note_bp, quiz_bp, flashcard_bp, planner_bp):
+    for bp in (auth_bp, admin_email_bp, pdf_bp, user_bp, chat_bp, note_bp, quiz_bp, flashcard_bp, planner_bp):
         app.register_blueprint(bp)
 
     @app.get("/")
