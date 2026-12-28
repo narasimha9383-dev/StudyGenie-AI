@@ -105,6 +105,69 @@ class PostgresAdapterUnitTests(unittest.TestCase):
         with patch.dict(os.environ, {"DATABASE_URL": ""}, clear=False):
             self.assertFalse(config.is_postgres_enabled())
 
+    def test_update_many_and_inc_set_on_insert(self):
+        from core.postgres_db import PostgresCollection
+
+        # $inc and $setOnInsert behavior
+        doc = {"_id": ObjectId(), "email": "a@example.com", "count": 2}
+        updated = apply_update(
+            doc,
+            {
+                "$inc": {"count": 3, "newCounter": 1},
+                "$setOnInsert": {"email": "ignored@example.com", "role": "user"},
+            },
+        )
+        self.assertEqual(updated["count"], 5)
+        self.assertEqual(updated["newCounter"], 1)
+        self.assertEqual(updated["email"], "a@example.com")
+        self.assertEqual(updated["role"], "user")
+
+        # PostgresCollection.update_many transactional update
+        oid1, oid2, oid3 = ObjectId(), ObjectId(), ObjectId()
+        store = {
+            str(oid1): {"_id": str(oid1), "email": "u@example.com", "purpose": "register", "consumed": False, "invalidated": False},
+            str(oid2): {"_id": str(oid2), "email": "u@example.com", "purpose": "register", "consumed": False, "invalidated": False},
+            str(oid3): {"_id": str(oid3), "email": "other@example.com", "purpose": "register", "consumed": False, "invalidated": False},
+        }
+
+        class _FakeCursor:
+            def __init__(self):
+                self._rows = []
+
+            def execute(self, sql, params):
+                if sql.startswith("SELECT"):
+                    pairs = [(params[i], params[i + 1]) for i in range(0, len(params), 2)]
+                    self._rows = [
+                        (k, dict(v))
+                        for k, v in store.items()
+                        if all(v.get(field) == val for field, val in pairs)
+                    ]
+                elif sql.startswith("UPDATE"):
+                    payload, row_id = params
+                    store[row_id] = dict(payload.obj if hasattr(payload, "obj") else payload)
+
+            def fetchall(self):
+                return list(self._rows)
+
+        class _FakeDb:
+            def _ensure_table(self, _name):
+                pass
+
+            def _run_tx(self, fn):
+                return fn(_FakeCursor())
+
+        col = PostgresCollection(_FakeDb(), "otpchallenges")
+        with patch("core.postgres_db.Jsonb", side_effect=lambda x: x):
+            res = col.update_many(
+                {"email": "u@example.com", "purpose": "register", "consumed": False, "invalidated": False},
+                {"$set": {"invalidated": True}},
+            )
+        self.assertEqual(res.matched_count, 2)
+        self.assertEqual(res.modified_count, 2)
+        self.assertTrue(store[str(oid1)]["invalidated"])
+        self.assertTrue(store[str(oid2)]["invalidated"])
+        self.assertFalse(store[str(oid3)]["invalidated"])
+
 
 if __name__ == "__main__":
     unittest.main()

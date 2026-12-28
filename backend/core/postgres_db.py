@@ -524,6 +524,32 @@ class PostgresCollection:
                 raise DuplicateKeyError(str(exc)) from exc
             raise
 
+    def update_many(self, flt: dict[str, Any], update: dict[str, Any]) -> UpdateResult:
+        self._ensure_table()
+        where_sql, params = _build_where_sql(flt)
+
+        def _tx(cur) -> UpdateResult:
+            cur.execute(f'SELECT id, doc FROM "{self.name}" {where_sql} FOR UPDATE', params)
+            matched = 0
+            for row_id, payload in cur.fetchall():
+                doc = _decode_doc(row_id, payload)
+                if matches_filter(doc, flt):
+                    updated = apply_update(doc, update)
+                    updated["_id"] = doc.get("_id")
+                    cur.execute(
+                        f'UPDATE "{self.name}" SET doc = %s WHERE id = %s',
+                        [Jsonb(_encode_value(updated)), row_id],
+                    )
+                    matched += 1
+            return UpdateResult(matched_count=matched, modified_count=matched)
+
+        try:
+            return self._db._run_tx(_tx)
+        except Exception as exc:
+            if pg_errors is not None and isinstance(exc, pg_errors.UniqueViolation):
+                raise DuplicateKeyError(str(exc)) from exc
+            raise
+
     def find_one_and_update(
         self,
         flt: dict[str, Any],
