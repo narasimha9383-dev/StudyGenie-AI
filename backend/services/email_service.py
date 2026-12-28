@@ -491,6 +491,7 @@ class EmailService:
             user_name=user_name,
             otp_code=otp_code,
             expiry_minutes=expiry_minutes,
+            recipient_email=to_email,
         )
         return self.send_email(
             to_email=to_email,
