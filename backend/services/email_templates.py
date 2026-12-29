@@ -122,7 +122,7 @@ def render_otp_email(
     app_url = _get_app_url()
     cta_url = f"{app_url}{copy['cta_path']}"
     support_email = _get_support_email()
-    logo_url = f"{app_url}/logo.png"
+    logo_url = f"{app_url}/email-logo.png"
 
     subject = copy["subject"]
 
@@ -214,8 +214,8 @@ def render_otp_email(
               <td style="padding:26px 32px 22px;background-color:#0a0e0c;border-bottom:1px solid #1c2820;">
                 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
                   <tr>
-                    <td style="vertical-align:middle;width:44px;">
-                      <img src="{html.escape(logo_url)}" alt="StudyGenie AI" width="38" height="38" style="display:block;border-radius:10px;border:1px solid #2e5932;" />
+                    <td style="vertical-align:middle;width:46px;">
+                      <img src="{html.escape(logo_url)}" alt="StudyGenie AI" width="42" height="42" style="display:block;border:0;border-radius:50%;outline:none;text-decoration:none;" />
                     </td>
                     <td style="vertical-align:middle;padding-left:10px;">
                       <div style="font-size:20px;font-weight:700;letter-spacing:-0.02em;color:#ffffff;line-height:1.1;">StudyGenie <span style="color:#65ff45;">AI</span></div>
@@ -343,13 +343,22 @@ def render_test_email(*, provider_label: str, requested_by: str) -> Tuple[str, s
         f"Timestamp: {timestamp}\n\n"
         f"If you received this message, outbound email delivery is working."
     )
+    app_url = _get_app_url()
+    logo_url = f"{app_url}/email-logo.png"
     html_body = f"""<!DOCTYPE html>
 <html lang="en">
   <head><meta charset="UTF-8" /><title>{html.escape(subject)}</title></head>
   <body style="margin:0;padding:24px;background-color:#080a0b;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#e4e4e7;">
     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:520px;margin:0 auto;background-color:#0d1010;border:1px solid #1f2922;border-radius:16px;padding:28px;">
       <tr><td>
-        <div style="font-size:18px;font-weight:700;color:#ffffff;">StudyGenie <span style="color:#65ff45;">AI</span></div>
+        <table role="presentation" cellspacing="0" cellpadding="0" border="0">
+          <tr>
+            <td style="vertical-align:middle;padding-right:10px;">
+              <img src="{html.escape(logo_url)}" alt="StudyGenie AI" width="36" height="36" style="display:block;border:0;border-radius:50%;outline:none;text-decoration:none;" />
+            </td>
+            <td style="vertical-align:middle;font-size:18px;font-weight:700;color:#ffffff;">StudyGenie <span style="color:#65ff45;">AI</span></td>
+          </tr>
+        </table>
         <h2 style="margin:16px 0 10px;font-size:20px;color:#ffffff;">Email Delivery Test Successful</h2>
         <p style="margin:0 0 8px;font-size:14px;color:#a1a1aa;">Requested by: <strong style="color:#e4e4e7;">{safe_requester}</strong></p>
         <p style="margin:0 0 8px;font-size:14px;color:#a1a1aa;">Mode / Provider: <strong style="color:#65ff45;">{safe_provider}</strong></p>
