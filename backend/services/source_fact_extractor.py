@@ -7,8 +7,12 @@ from typing import Any
 
 _QUESTION_HEADING = re.compile(r"^\s*(?:#{1,6}\s*)?(?:what|why|when|where|who|which|how)\b", re.I)
 _PROGRAM_COMMAND = re.compile(r"\b(?:write|implement|develop|create)\s+(?:a\s+)?program\b", re.I)
-_UI_NOISE = re.compile(r"\b(?:flipmark|learned|card\s*\d+|easy|medium|hard|question)\b|^\s*#{1,6}\s*", re.I)
+_UI_NOISE = re.compile(r"\b(?:flipmark|card\s*\d+)\b", re.I)
 _EMBEDDED_DEF = re.compile(r"\b(?:is|are|means|refers to|defined as)\b", re.I)
+_LEADING_MARKER = re.compile(r"^\s*(?:[#*•●▪◦\-–—]+|\d+[.)]|[a-zA-Z][.)])\s+")
+_QA_Q_LINE = re.compile(r"^\s*(?:Q(?:uestion)?\s*\d*\s*[:.)\-])\s*(.{8,400})$", re.I)
+_QA_A_LINE = re.compile(r"^\s*(?:A(?:nswer)?\s*\d*\s*[:.)\-]|Ans\s*[:.)\-])\s*(.{6,500})$", re.I)
+_COLON_LINE = re.compile(r"^\s*\*{0,2}([^:*\n]{2,70}?)\*{0,2}\s*[:–—]\s+(.{10,360})$")
 
 
 def normalize(value: Any) -> str:
@@ -17,16 +21,26 @@ def normalize(value: Any) -> str:
 
 def _clean_segment(value: Any) -> str:
     cleaned = re.sub(r"\s+", " ", str(value or ""))
-    cleaned = re.sub(r"^[\s\-–—•:;,.]+|[\s:;,.]+$", "", cleaned)
+    cleaned = cleaned.replace("**", "").replace("__", "")
+    cleaned = re.sub(r"^[\s\-–—•●▪◦:;,.#*]+|[\s:;,.]+$", "", cleaned)
     return cleaned.strip()
+
+
+def _strip_leading_marker(text: str) -> str:
+    prev = None
+    cur = str(text or "").strip()
+    while cur != prev:
+        prev = cur
+        cur = _LEADING_MARKER.sub("", cur).strip()
+    return cur
 
 
 def _split_sentences(content: str) -> list[str]:
     normalized = re.sub(r"\s+", " ", str(content or ""))
     return [
-        s.strip()
-        for s in re.split(r"(?<=[.!?])\s+", normalized)
-        if 25 <= len(s.strip()) <= 420
+        _strip_leading_marker(s.strip())
+        for s in re.split(r"(?<=[.!?])\s+|\n+", normalized)
+        if 20 <= len(s.strip()) <= 520
     ]
 
 
@@ -39,6 +53,8 @@ def _is_usable_term(term: str) -> bool:
         and not _QUESTION_HEADING.search(clean)
         and not _PROGRAM_COMMAND.search(clean)
         and not _UI_NOISE.search(clean)
+        and not clean.lower().startswith(("http://", "https://", "page ", "figure ", "table "))
+        and clean.lower() not in {"note", "notes", "example", "summary", "answer", "question", "unit", "chapter"}
     )
 
 
@@ -56,7 +72,7 @@ def _base_verb(verb: str) -> str:
 def _make_fact(*, term: str, answer: str, question: str, statement: str, kind: str) -> dict[str, str] | None:
     clean_term = _clean_segment(term)
     clean_answer = _clean_segment(answer)
-    if not _is_usable_term(clean_term) or not (8 <= len(clean_answer) <= 320):
+    if not _is_usable_term(clean_term) or not (6 <= len(clean_answer) <= 400):
         return None
     return {
         "term": clean_term,
@@ -67,8 +83,67 @@ def _make_fact(*, term: str, answer: str, question: str, statement: str, kind: s
     }
 
 
+def extract_facts_from_lines(content: str) -> list[dict[str, str]]:
+    """Extract grounded facts from explicit Q&A blocks and Term: Definition / bullet lines."""
+    lines = [ln.strip() for ln in str(content or "").splitlines() if ln.strip()]
+    facts: list[dict[str, str]] = []
+    pending_q = ""
+
+    for raw_line in lines:
+        if _UI_NOISE.search(raw_line):
+            continue
+
+        qm = _QA_Q_LINE.match(raw_line)
+        if qm:
+            pending_q = _clean_segment(qm.group(1))
+            if pending_q and not pending_q.endswith("?"):
+                pending_q = f"{pending_q}?"
+            continue
+
+        am = _QA_A_LINE.match(raw_line)
+        if am and pending_q:
+            ans = _clean_segment(am.group(1))
+            if 6 <= len(ans) <= 400 and not _PROGRAM_COMMAND.search(pending_q):
+                facts.append(
+                    {
+                        "term": pending_q[:60],
+                        "answer": ans,
+                        "question": pending_q,
+                        "statement": f"{pending_q} {ans}",
+                        "kind": "qa",
+                    }
+                )
+            pending_q = ""
+            continue
+
+        # Reset dangling Q if a new heading/bullet starts without an answer line.
+        pending_q = ""
+        stripped = _strip_leading_marker(raw_line)
+        cm = _COLON_LINE.match(stripped)
+        if cm:
+            term, definition = cm.group(1), cm.group(2)
+            clean_term = _clean_segment(term)
+            if (
+                clean_term
+                and not clean_term.lower().startswith(("http", "note", "fig", "page"))
+                and not _EMBEDDED_DEF.search(clean_term)
+                and "?" not in clean_term
+            ):
+                fact = _make_fact(
+                    term=clean_term,
+                    answer=definition,
+                    question=f"What is {_display_term(clean_term)}?",
+                    statement=f"{clean_term}: {_clean_segment(definition)}",
+                    kind="definition",
+                )
+                if fact:
+                    facts.append(fact)
+
+    return facts
+
+
 def extract_fact_from_sentence(sentence: str) -> dict[str, str] | None:
-    statement = str(sentence or "").strip()
+    statement = _strip_leading_marker(str(sentence or "").strip())
     without_terminal = re.sub(r"[.!?]+$", "", statement).strip()
 
     if (
@@ -84,7 +159,7 @@ def extract_fact_from_sentence(sentence: str) -> dict[str, str] | None:
     ):
         return None
 
-    m = re.match(r"^(.{2,80}?)\s+(is|are)\s+used\s+(to|for)\s+(.{8,320})$", without_terminal, re.I)
+    m = re.match(r"^(.{2,80}?)\s+(is|are)\s+used\s+(to|for)\s+(.{8,360})$", without_terminal, re.I)
     if m and not _EMBEDDED_DEF.search(m.group(1)):
         term, be_verb, prep, purpose = m.groups()
         return _make_fact(
@@ -95,7 +170,7 @@ def extract_fact_from_sentence(sentence: str) -> dict[str, str] | None:
             kind="purpose",
         )
 
-    m = re.match(r"^(.{2,80}?)\s+(consists of|includes|contains|has)\s+(.{8,320})$", without_terminal, re.I)
+    m = re.match(r"^(.{2,80}?)\s+(consists of|includes|contains|has)\s+(.{8,360})$", without_terminal, re.I)
     if m and not _EMBEDDED_DEF.search(m.group(1)):
         term, verb, detail = m.groups()
         q_verb = "consist of" if verb.lower() == "consists of" else _base_verb(verb)
@@ -108,7 +183,7 @@ def extract_fact_from_sentence(sentence: str) -> dict[str, str] | None:
         )
 
     m = re.match(
-        r"^(.{2,80}?)\s+(allows?|enables?|helps?|provides?|performs?|stores?|controls?|manages?|converts?|transforms?|produces?|causes?|supports?|requires?|involves?|follows?|combines?)\s+(.{8,320})$",
+        r"^(.{2,80}?)\s+(allows?|enables?|helps?|provides?|performs?|stores?|controls?|manages?|converts?|transforms?|produces?|causes?|supports?|requires?|involves?|follows?|combines?)\s+(.{8,360})$",
         without_terminal,
         re.I,
     )
@@ -122,7 +197,7 @@ def extract_fact_from_sentence(sentence: str) -> dict[str, str] | None:
             kind="relationship",
         )
 
-    m = re.match(r"^(.{2,80}?)\s+(is defined as|refers to|means|is|are)\s+(.{8,320})$", without_terminal, re.I)
+    m = re.match(r"^(.{2,80}?)\s+(is defined as|refers to|means|is|are)\s+(.{8,360})$", without_terminal, re.I)
     if m:
         term, verb, definition = m.groups()
         clean_term = _clean_segment(term)
@@ -141,6 +216,13 @@ def extract_fact_from_sentence(sentence: str) -> dict[str, str] | None:
 def extract_source_facts(content: str) -> list[dict[str, str]]:
     seen: set[str] = set()
     facts: list[dict[str, str]] = []
+    # Check structured line-based patterns (Q&A blocks, bulleted Term: Definition) first
+    for fact in extract_facts_from_lines(content):
+        key = f"{normalize(fact['term'])}|{normalize(fact['answer'])}"
+        if key and key not in seen:
+            seen.add(key)
+            facts.append(fact)
+
     for sentence in _split_sentences(content):
         fact = extract_fact_from_sentence(sentence)
         if not fact:

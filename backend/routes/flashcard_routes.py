@@ -2,16 +2,108 @@
 
 from __future__ import annotations
 
+import json
+import logging
+import re
+
 from flask import Blueprint, g, jsonify, request
 from pymongo import ReturnDocument
 
+from core.ai_gateway import chat_completion, is_ai_gateway_enabled
 from core.auth import require_auth
 from core.db import get_db, serialize_doc, to_object_id, utc_now
 from core.errors import APIError
 from services.pdf_service import get_ready_pdf
-from services.source_fact_extractor import build_grounded_flashcards
+from services.source_fact_extractor import build_grounded_flashcards, normalize
+
+logger = logging.getLogger("StudyGenie.Flashcards")
 
 flashcard_bp = Blueprint("flashcards", __name__, url_prefix="/api/flashcards")
+
+_ALLOWED_DIFFICULTIES = {"Easy", "Medium", "Hard"}
+
+
+def _parse_ai_flashcards(raw_text: str, limit: int) -> list[dict[str, str]]:
+    cleaned = str(raw_text or "").strip()
+    if cleaned.startswith("```"):
+        cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", cleaned, flags=re.I | re.S).strip()
+    try:
+        payload = json.loads(cleaned)
+    except Exception:
+        match = re.search(r"\{.*\}", cleaned, flags=re.S)
+        if not match:
+            return []
+        try:
+            payload = json.loads(match.group(0))
+        except Exception:
+            return []
+
+    raw_items = None
+    if isinstance(payload, dict):
+        for key in ("flashcards", "cards", "items"):
+            if isinstance(payload.get(key), list):
+                raw_items = payload[key]
+                break
+    elif isinstance(payload, list):
+        raw_items = payload
+
+    if not isinstance(raw_items, list):
+        return []
+
+    out: list[dict[str, str]] = []
+    seen_q: set[str] = set()
+    for item in raw_items:
+        if not isinstance(item, dict):
+            continue
+        q = str(item.get("question") or item.get("front") or "").strip()
+        a = str(item.get("answer") or item.get("back") or "").strip()
+        diff = str(item.get("difficulty") or "Medium").strip().capitalize()
+        if diff not in _ALLOWED_DIFFICULTIES:
+            diff = "Medium"
+        if not q or not a:
+            continue
+        q_key = normalize(q)
+        if not q_key or q_key in seen_q:
+            continue
+        seen_q.add(q_key)
+        out.append({"question": q, "answer": a, "difficulty": diff})
+        if len(out) >= limit:
+            break
+    return out
+
+
+def _generate_flashcards_with_ai(content: str, count: int, *, title: str = "") -> list[dict[str, str]]:
+    """Use AI Gateway/Gemini when deterministic extraction finds too few study facts."""
+    target = min(max(1, int(count or 20)), 30)
+    snippet = str(content or "").strip()[:14000]
+    if len(snippet) < 40 or not is_ai_gateway_enabled():
+        return []
+
+    system_msg = (
+        "You are an expert study-flashcard generator for university students. "
+        "Return ONLY a valid JSON object of the exact shape: "
+        '{"flashcards": [{"question": "...", "answer": "...", "difficulty": "Easy"|"Medium"|"Hard"}]}. '
+        "Keep answers concise, clear, and accurate (1-3 sentences). "
+        "Base cards on the provided study material. If the document is a question bank, syllabus, or list of topics "
+        "without full answers, write clear exam-ready answers for each question/topic."
+    )
+    user_msg = (
+        f"Document title: {title or 'Study Material'}\n"
+        f"Generate {target} distinct, high-yield flashcards from this text:\n\n"
+        f"{snippet}"
+    )
+    try:
+        raw = chat_completion(
+            [{"role": "system", "content": system_msg}, {"role": "user", "content": user_msg}],
+            temperature=0.25,
+            max_tokens=2048,
+            json_mode=True,
+            timeout=35.0,
+        )
+        return _parse_ai_flashcards(raw, target)
+    except Exception as exc:
+        logger.warning("AI flashcard fallback failed for %s: %s", title or "material", exc)
+        return []
 
 
 @flashcard_bp.post("/generate")
@@ -23,7 +115,7 @@ def generate_flashcards():
         raise APIError("PDF ID is required.", 400)
     regenerate = body.get("regenerate") is True
     try:
-        count = int(body.get("count") or 20)
+        count = min(max(int(body.get("count") or 20), 1), 50)
     except (TypeError, ValueError):
         count = 20
 
@@ -38,6 +130,16 @@ def generate_flashcards():
         raise APIError("This PDF does not contain usable text.", 400)
 
     cards = build_grounded_flashcards(content, count)
+    # Fall back to AI when rule-based extraction finds too few facts (prose, slides, question banks, etc.).
+    if len(cards) < min(count, 4):
+        ai_cards = _generate_flashcards_with_ai(
+            content,
+            count,
+            title=str(pdf.get("title") or pdf.get("fileName") or ""),
+        )
+        if len(ai_cards) > len(cards):
+            cards = ai_cards
+
     if not cards:
         raise APIError(
             "This material does not contain enough readable study facts for flashcards. "
