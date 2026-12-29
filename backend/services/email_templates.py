@@ -14,7 +14,7 @@ def _get_app_url() -> str:
     raw = os.getenv("FRONTEND_URL", "").split(",")[0].strip().rstrip("/")
     if raw.startswith(("http://", "https://")) and "localhost" not in raw:
         return raw
-    return raw or _DEFAULT_APP_URL
+    return _DEFAULT_APP_URL
 
 
 def _get_support_email() -> str:
