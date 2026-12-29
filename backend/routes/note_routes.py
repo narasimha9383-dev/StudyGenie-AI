@@ -31,6 +31,18 @@ def generate_notes():
     if not pdf_id:
         return jsonify({"success": False, "message": "PDF ID is required"}), 400
     note = materials_service.generate_notes_record(pdf_id, g.user_oid)
+    try:
+        from services.notification_service import notify_material_prepared
+
+        notify_material_prepared(
+            g.user_oid,
+            kind="notes",
+            item_title=note.get("title") or "Study Notes",
+            route="/notes",
+            metadata={"noteId": str(note.get("_id") or "")},
+        )
+    except Exception:
+        pass
     return jsonify({"success": True, "notes": serialize_doc(note)}), 200
 
 
@@ -161,6 +173,19 @@ def generate_pdf():
                     "$unset": {"error": ""},
                 },
             )
+            try:
+                from services.notification_service import notify_material_prepared
+
+                kind_key = "quiz_pdf" if generation_type == "quiz" else generation_type
+                notify_material_prepared(
+                    user_oid,
+                    kind=kind_key,
+                    item_title=title_map.get(generation_type, "Study Material"),
+                    route="/notes",
+                    metadata={"noteId": str(note_oid)},
+                )
+            except Exception as notif_exc:
+                logger.warning("Material ready notification skipped: %s", notif_exc)
         except Exception as exc:
             logger.exception("Notes generation failed for %s", note_oid)
             err_code = getattr(exc, "code", None) or "GENERATION_FAILED"

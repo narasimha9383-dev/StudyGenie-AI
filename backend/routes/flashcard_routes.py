@@ -69,6 +69,18 @@ def generate_flashcards():
     res = db.flashcards.insert_many(docs)
     for doc, oid in zip(docs, res.inserted_ids):
         doc["_id"] = oid
+    try:
+        from services.notification_service import notify_material_prepared
+
+        notify_material_prepared(
+            g.user_oid,
+            kind="flashcards",
+            item_title=pdf.get("title") or pdf.get("fileName") or "Study Material",
+            route="/flashcards",
+            metadata={"pdfId": str(pdf["_id"]), "count": len(docs)},
+        )
+    except Exception:
+        pass
     return jsonify({"success": True, "flashcards": serialize_doc(docs)}), 200
 
 

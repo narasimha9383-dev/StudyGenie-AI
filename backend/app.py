@@ -28,6 +28,7 @@ from routes.auth_routes import auth_bp
 from routes.chat_routes import chat_bp
 from routes.flashcard_routes import flashcard_bp
 from routes.note_routes import note_bp
+from routes.notification_routes import notification_bp
 from routes.pdf_routes import pdf_bp
 from routes.planner_routes import planner_bp
 from routes.quiz_routes import quiz_bp
@@ -75,7 +76,7 @@ def create_app(*, testing: bool = False) -> Flask:
     CORS(app, origins=_allowed_origins(), supports_credentials=True)
     register_error_handlers(app)
 
-    for bp in (auth_bp, admin_email_bp, pdf_bp, user_bp, chat_bp, note_bp, quiz_bp, flashcard_bp, planner_bp):
+    for bp in (auth_bp, admin_email_bp, pdf_bp, user_bp, chat_bp, note_bp, notification_bp, quiz_bp, flashcard_bp, planner_bp):
         app.register_blueprint(bp)
 
     @app.get("/")

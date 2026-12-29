@@ -52,6 +52,18 @@ def generate_quiz():
     now = utc_now()
     doc = {"user": g.user_oid, "pdf": pdf["_id"], "questions": questions, "attempts": [], "createdAt": now, "updatedAt": now}
     doc["_id"] = db.quizzes.insert_one(doc).inserted_id
+    try:
+        from services.notification_service import notify_material_prepared
+
+        notify_material_prepared(
+            g.user_oid,
+            kind="quiz",
+            item_title=pdf.get("title") or pdf.get("fileName") or "Study Material",
+            route="/quiz",
+            metadata={"quizId": str(doc["_id"]), "pdfId": str(pdf["_id"])},
+        )
+    except Exception:
+        pass
     return jsonify({"success": True, "quiz": serialize_doc(doc)}), 200
 
 

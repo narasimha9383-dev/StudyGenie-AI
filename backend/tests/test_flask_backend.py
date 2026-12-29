@@ -229,6 +229,7 @@ class FakeDB:
         self.flashcards = FakeCollection()
         self.chats = FakeCollection()
         self.documentchunks = FakeCollection()
+        self.notifications = FakeCollection()
         self.plannertasks = FakeCollection()
         self.otpchallenges = FakeCollection()
         self.emailproviders = FakeCollection()

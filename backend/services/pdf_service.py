@@ -703,6 +703,18 @@ def process_pdf(pdf_oid, user_oid, setup: dict[str, Any]) -> None:
                 }
             )
             db.pdfs.update_one({"_id": pdf_oid}, {"$set": {"metadata": meta, "updatedAt": utc_now()}})
+            try:
+                from services.notification_service import notify_material_prepared
+
+                notify_material_prepared(
+                    user_oid,
+                    kind="pdf",
+                    item_title=pdf.get("title") or pdf.get("fileName") or "Study Material PDF",
+                    route="/library",
+                    metadata={"pdfId": str(pdf_oid)},
+                )
+            except Exception as notif_exc:
+                logger.warning("PDF ready notification skipped: %s", notif_exc)
         elif pdf["status"] != "completed":
             meta["pipelineStatus"] = "failed"
             db.pdfs.update_one({"_id": pdf_oid}, {"$set": {"metadata": meta, "updatedAt": utc_now()}})

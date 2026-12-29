@@ -1,11 +1,46 @@
-import { useContext } from "react";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Bell, Menu, Search, Sparkles, UserCircle } from "lucide-react";
+import api from "../../api/axios";
 import { AuthContext } from "../../context/AuthContext";
 
 export default function Navbar({ sidebarOpen = false, onOpenSidebar = () => {} }) {
   const navigate = useNavigate();
   const { user } = useContext(AuthContext);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const lastNotifIdRef = useRef("");
+
+  const fetchUnread = useCallback(async () => {
+    if (!user) return;
+    try {
+      const { data } = await api.get("/notifications/unread-count");
+      setUnreadCount(Number(data.unreadCount || 0));
+      const latest = data.latestUnread;
+      if (latest && latest._id && latest._id !== lastNotifIdRef.current) {
+        const hadPrevious = Boolean(lastNotifIdRef.current);
+        lastNotifIdRef.current = latest._id;
+        if (hadPrevious && typeof window !== "undefined" && "Notification" in window && Notification.permission === "granted") {
+          new Notification(latest.title || "StudyGenie AI", {
+            body: latest.message || "You have a new study notification.",
+            icon: "/icon-192x192.png",
+          });
+        }
+      }
+    } catch {
+      // Non-blocking badge fetch
+    }
+  }, [user]);
+
+  useEffect(() => {
+    fetchUnread();
+    const timer = setInterval(fetchUnread, 60000);
+    window.addEventListener("sg-notifications-updated", fetchUnread);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("sg-notifications-updated", fetchUnread);
+    };
+  }, [fetchUnread]);
+
   return (
     <header className="sticky top-0 z-30 border-b border-white/10 bg-[#0b0b0d]/80 backdrop-blur-xl">
       <div className="mx-auto flex max-w-7xl items-center gap-3 px-4 py-4 sm:px-6 lg:px-8">
@@ -32,11 +67,15 @@ export default function Navbar({ sidebarOpen = false, onOpenSidebar = () => {} }
           <button
             type="button"
             onClick={() => navigate("/notifications")}
-            className="neon-focus relative grid h-10 w-10 place-items-center rounded-xl border border-white/10 bg-white/[.035] text-zinc-300"
-            aria-label="Notifications"
+            className="neon-focus relative grid h-10 w-10 place-items-center rounded-xl border border-white/10 bg-white/[.035] text-zinc-300 transition hover:border-[#39ff14]/40 hover:text-[#65ff45]"
+            aria-label={`Notifications${unreadCount > 0 ? ` (${unreadCount} unread)` : ""}`}
           >
             <Bell size={18} />
-            <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-[#39ff14]" />
+            {unreadCount > 0 && (
+              <span className="absolute -right-1 -top-1 grid min-w-[18px] place-items-center rounded-full bg-[#39ff14] px-1 text-[10px] font-bold leading-[18px] text-[#071006]">
+                {unreadCount > 9 ? "9+" : unreadCount}
+              </span>
+            )}
           </button>
           <button
             type="button"
