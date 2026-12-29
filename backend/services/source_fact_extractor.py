@@ -8,11 +8,28 @@ from typing import Any
 _QUESTION_HEADING = re.compile(r"^\s*(?:#{1,6}\s*)?(?:what|why|when|where|who|which|how)\b", re.I)
 _PROGRAM_COMMAND = re.compile(r"\b(?:write|implement|develop|create)\s+(?:a\s+)?program\b", re.I)
 _UI_NOISE = re.compile(r"\b(?:flipmark|card\s*\d+)\b", re.I)
+_METADATA_TERM = re.compile(
+    r"\b(?:faculty|instructor|professor|prof\.?|lecturer|teacher|hod|dean|principal|"
+    r"author|prepared\s+by|submitted\s+by|submitted\s+to|guided\s+by|edited\s+by|compiled\s+by|"
+    r"student\s+name|your\s+name|roll\s*no|reg\.?\s*no|registration\s*no|hall\s*ticket|"
+    r"course\s*(?:code|id|no|title|name)|subject\s*(?:code|id|no|name)|paper\s*code|"
+    r"semester|sem\.?\s*\d|department|dept\.?|college|university|institute|school|academy|"
+    r"branch|section|batch|academic\s+year|session|copyright|isbn|issn|edition|publisher|"
+    r"email|e-mail|phone|mobile|contact|website|url|page\s*\d*|figure\s*\d*|table\s*\d*|"
+    r"acknowledgements?|table\s+of\s+contents|syllabus\s+copy|total\s+marks|max\.?\s*marks|"
+    r"duration|time\s+allowed|date\s+of|exam\s+date|signature|watermark|downloaded\s+from)\b",
+    re.I,
+)
 _EMBEDDED_DEF = re.compile(r"\b(?:is|are|means|refers to|defined as)\b", re.I)
 _LEADING_MARKER = re.compile(r"^\s*(?:[#*•●▪◦\-–—]+|\d+[.)]|[a-zA-Z][.)])\s+")
 _QA_Q_LINE = re.compile(r"^\s*(?:Q(?:uestion)?\s*\d*\s*[:.)\-])\s*(.{8,400})$", re.I)
 _QA_A_LINE = re.compile(r"^\s*(?:A(?:nswer)?\s*\d*\s*[:.)\-]|Ans\s*[:.)\-])\s*(.{6,500})$", re.I)
 _COLON_LINE = re.compile(r"^\s*\*{0,2}([^:*\n]{2,70}?)\*{0,2}\s*[:–—]\s+(.{10,360})$")
+
+
+def is_metadata_noise(text: str) -> bool:
+    """Return True if a term or question refers to cover-page/header metadata rather than study content."""
+    return bool(_METADATA_TERM.search(str(text or "")))
 
 
 def normalize(value: Any) -> str:
@@ -53,8 +70,9 @@ def _is_usable_term(term: str) -> bool:
         and not _QUESTION_HEADING.search(clean)
         and not _PROGRAM_COMMAND.search(clean)
         and not _UI_NOISE.search(clean)
+        and not is_metadata_noise(clean)
         and not clean.lower().startswith(("http://", "https://", "page ", "figure ", "table "))
-        and clean.lower() not in {"note", "notes", "example", "summary", "answer", "question", "unit", "chapter"}
+        and clean.lower() not in {"note", "notes", "example", "summary", "answer", "question", "unit", "chapter", "name", "date", "time", "marks", "topic", "title", "subject", "course", "class", "code", "credits", "hours"}
     )
 
 
@@ -90,7 +108,8 @@ def extract_facts_from_lines(content: str) -> list[dict[str, str]]:
     pending_q = ""
 
     for raw_line in lines:
-        if _UI_NOISE.search(raw_line):
+        if _UI_NOISE.search(raw_line) or is_metadata_noise(raw_line):
+            pending_q = ""
             continue
 
         qm = _QA_Q_LINE.match(raw_line)
