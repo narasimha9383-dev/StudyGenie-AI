@@ -48,6 +48,16 @@ def _format_notes_markdown(title: str, notes: dict[str, Any]) -> str:
     parts = [f"# {title}"]
     if notes.get("summary"):
         parts.append(f"## Summary\n\n{notes['summary']}")
+    for section in notes.get("sections") or []:
+        if not isinstance(section, dict):
+            continue
+        heading = str(section.get("heading") or "Topic").strip()
+        sec_lines = [f"## {heading}"]
+        if section.get("explanation"):
+            sec_lines.append(str(section["explanation"]).strip())
+        if section.get("key_points"):
+            sec_lines.append(fmt_list(section["key_points"]))
+        parts.append("\n\n".join(sec_lines))
     if notes.get("key_concepts"):
         parts.append(f"## Important Concepts\n\n{fmt_list(notes['key_concepts'])}")
     if notes.get("important_points"):
@@ -251,8 +261,8 @@ def generate_question_answer_pdf(
     source_chunks = chunks if chunks else [{"text": raw_pdf["text"], "metadata": {"page": 1}}]
     budget = build_bounded_materials_content(
         source_chunks,
-        max_chars=int(os.getenv("NOTES_CONTEXT_MAX_CHARS", os.getenv("RAG_MAX_CONTEXT_CHARS", "8000"))),
-        max_chunks=int(os.getenv("NOTES_CONTEXT_MAX_CHUNKS", "12")),
+        max_chars=int(os.getenv("NOTES_CONTEXT_MAX_CHARS", os.getenv("RAG_MAX_CONTEXT_CHARS", "16000"))),
+        max_chunks=int(os.getenv("NOTES_CONTEXT_MAX_CHUNKS", "24")),
     )
     content = budget["content"]
     if not content:
@@ -294,20 +304,28 @@ def generate_question_answer_pdf(
                 )
         questions = qa_items
     else:
-        difficulty_counts = {
-            "Easy": int(os.getenv("QUESTION_BANK_EASY_COUNT", "5")),
-            "Medium": int(os.getenv("QUESTION_BANK_MEDIUM_COUNT", "5")),
-            "Hard": int(os.getenv("QUESTION_BANK_HARD_COUNT", "5")),
-        }
+        if IS_VERCEL:
+            mixed_count = max(3, min(20, int(os.getenv("QUESTION_BANK_MIXED_COUNT", "12"))))
+            tier_plan: list[tuple[str, int]] = [("Mixed", mixed_count)]
+        else:
+            tier_plan = [
+                ("Easy", max(0, min(int(os.getenv("QUESTION_BANK_EASY_COUNT", "5")), 20))),
+                ("Medium", max(0, min(int(os.getenv("QUESTION_BANK_MEDIUM_COUNT", "5")), 20))),
+                ("Hard", max(0, min(int(os.getenv("QUESTION_BANK_HARD_COUNT", "5")), 20))),
+            ]
+
         q_num = 1
-        for diff in ("Easy", "Medium", "Hard"):
-            d_count = max(0, min(difficulty_counts.get(diff, 0), 20))
+        last_error_msg = ""
+        fallback_items: list[dict[str, Any]] = []
+        quiz_gen = QuizGenerator()
+        for diff, d_count in tier_plan:
             if not d_count:
                 continue
-            q_res = QuizGenerator().generate(content, count=d_count, difficulty=diff)
+            q_res = quiz_gen.generate(content, count=d_count, difficulty=diff)
             if not q_res.get("success"):
-                status, code = _classify_generation_error(str(q_res.get("error") or ""))
-                raise APIError(str(q_res.get("error") or f"{diff} question generation failed."), status, code)
+                last_error_msg = str(q_res.get("error") or f"{diff} question generation failed.")
+                logger.warning("Quiz tier %s failed: %s", diff, last_error_msg)
+                continue
             for item in q_res.get("data") or []:
                 options = item.get("options") or []
                 ans = item.get("answer", "")
@@ -315,25 +333,36 @@ def generate_question_answer_pdf(
                     opt_idx = ord(ans.upper()) - ord("A")
                     if opt_idx < len(options):
                         ans = options[opt_idx]
+                item_diff = str(item.get("difficulty") or (diff if diff != "Mixed" else "Medium")).strip().lower()
+                if item_diff not in {"easy", "medium", "hard"}:
+                    item_diff = "medium"
                 validated = {**item, "answer": ans, "options": options}
-                if not _is_quiz_source_supported(validated, source_chunks, content):
-                    continue
                 pages = _source_pages(validated, source_chunks)
-                if not pages:
-                    continue
-                questions.append(
-                    {
-                        "question_number": q_num,
-                        "question": str(item.get("question") or "").strip(),
-                        "answer": str(ans or "").strip(),
-                        "explanation": str(item.get("explanation") or "").strip(),
-                        "difficulty": diff.lower(),
-                        "source_pages": pages,
-                        "options": options,
-                    }
-                )
-                q_num += 1
+                candidate = {
+                    "question_number": q_num,
+                    "question": str(item.get("question") or "").strip(),
+                    "answer": str(ans or "").strip(),
+                    "explanation": str(item.get("explanation") or "").strip(),
+                    "difficulty": item_diff,
+                    "source_pages": pages,
+                    "options": options,
+                }
+                if _is_quiz_source_supported(validated, source_chunks, content):
+                    questions.append(candidate)
+                    q_num += 1
+                else:
+                    fallback_items.append(candidate)
+
+        # Keep valid LLM-parsed items if strict token-overlap filtering dropped everything.
+        if not questions and fallback_items:
+            for idx, item in enumerate(fallback_items, start=1):
+                item["question_number"] = idx
+                questions.append(item)
+
         if not questions:
+            if last_error_msg:
+                status, code = _classify_generation_error(last_error_msg)
+                raise APIError(last_error_msg, status, code)
             raise APIError("The PDF was processed, but the AI could not generate enough supported questions.", 422)
 
     all_figures = (raw_pdf.get("metadata") or {}).get("figures") or []

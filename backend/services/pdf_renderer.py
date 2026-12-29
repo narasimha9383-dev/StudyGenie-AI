@@ -219,9 +219,21 @@ def render_study_material_pdf(
     story.append(PageBreak())
 
     if generation_type == "notes":
-        story.append(Paragraph("1. Study Notes", st["h1"]))
+        story.append(Paragraph(escape(normalize_pdf_text(notes.get("title") or "1. Study Notes")), st["h1"]))
         if notes.get("summary"):
+            story.append(Paragraph("Overview", st["h2"]))
             story.append(Paragraph(escape(normalize_pdf_text(notes["summary"])), st["body"]))
+        for sec_idx, section in enumerate(notes.get("sections") or [], start=1):
+            if not isinstance(section, dict):
+                continue
+            heading = normalize_pdf_text(section.get("heading") or f"Section {sec_idx}")
+            story.append(Paragraph(escape(f"{sec_idx}. {heading}"), st["h2"]))
+            if section.get("explanation"):
+                story.append(Paragraph(escape(normalize_pdf_text(section["explanation"])), st["body"]))
+            for pt in section.get("key_points") or []:
+                cleaned_pt = normalize_generated_content(pt)
+                if cleaned_pt:
+                    story.append(Paragraph(escape(f"• {cleaned_pt}"), st["bullet"]))
         for label, key in (
             ("Important Concepts", "key_concepts"),
             ("Important Points", "important_points"),
@@ -231,7 +243,16 @@ def render_study_material_pdf(
             if items:
                 story.append(Paragraph(escape(label), st["h2"]))
                 for item in items:
-                    text = item if isinstance(item, str) else (item.get("term") or item.get("text") or item.get("definition") or item.get("description") or "")
+                    if isinstance(item, str):
+                        text = item
+                    elif isinstance(item, dict):
+                        term = normalize_pdf_text(item.get("term") or item.get("name") or item.get("title") or "")
+                        detail = normalize_pdf_text(
+                            item.get("definition") or item.get("description") or item.get("explanation") or item.get("text") or ""
+                        )
+                        text = f"{term}: {detail}" if (term and detail) else (term or detail)
+                    else:
+                        text = str(item)
                     cleaned = normalize_generated_content(text)
                     if cleaned:
                         story.append(Paragraph(escape(f"• {cleaned}"), st["bullet"]))
@@ -242,7 +263,8 @@ def render_study_material_pdf(
         for idx, item in enumerate(questions, start=1):
             question = normalize_question_for_pdf(item.get("question"))
             raw_answer = normalize_generated_content(item.get("answer") or item.get("explanation") or item)
-            story.append(Paragraph(escape(f"Q{idx:02d}"), st["h2"]))
+            diff_label = f" ({str(item.get('difficulty')).title()})" if (generation_type == "quiz" and item.get("difficulty")) else ""
+            story.append(Paragraph(escape(f"Q{idx:02d}{diff_label}"), st["h2"]))
             story.append(Paragraph(escape(question), st["body"]))
 
             if generation_type == "quiz" and item.get("options"):
@@ -264,6 +286,10 @@ def render_study_material_pdf(
                     story.append(Paragraph(escape(f"• {strip_inline_markdown(re.sub(r'^[-*•]\s+', '', line))}"), st["bullet"]))
                 else:
                     story.append(Paragraph(escape(strip_inline_markdown(line)), st["body"]))
+            if generation_type == "quiz" and item.get("explanation"):
+                exp_text = normalize_generated_content(item["explanation"])
+                if exp_text and exp_text.strip() != raw_answer.strip():
+                    story.append(Paragraph(escape(f"Explanation: {exp_text}"), st["body"]))
             if not figures_rendered:
                 _append_image_flowables(story, item.get("images") or [], avail_width, st)
 

@@ -483,9 +483,52 @@ class ResponseFormatter:
     # Parse Notes
 
     @classmethod
+    def _normalize_note_list(cls, value: Any) -> List[str]:
+        if isinstance(value, str) and value.strip():
+            return [value.strip()]
+        if not isinstance(value, list):
+            return []
+        out: List[str] = []
+        for item in value:
+            if isinstance(item, str):
+                text = item.strip()
+            elif isinstance(item, dict):
+                term = cls._safe_string(item.get("term") or item.get("name") or item.get("title") or item.get("heading"))
+                detail = cls._safe_string(
+                    item.get("definition") or item.get("description") or item.get("explanation") or item.get("text") or item.get("content")
+                )
+                text = f"{term}: {detail}" if (term and detail) else (term or detail)
+            else:
+                text = cls._safe_string(item)
+            if text:
+                out.append(text)
+        return out
+
+    @classmethod
+    def _normalize_note_sections(cls, value: Any) -> List[Dict[str, Any]]:
+        if not isinstance(value, list):
+            return []
+        sections: List[Dict[str, Any]] = []
+        for item in value:
+            if not isinstance(item, dict):
+                continue
+            heading = cls._safe_string(item.get("heading") or item.get("title") or item.get("topic"))
+            explanation = cls._safe_string(item.get("explanation") or item.get("content") or item.get("summary") or item.get("body"))
+            key_points = cls._normalize_note_list(item.get("key_points") or item.get("keyPoints") or item.get("points"))
+            if heading or explanation or key_points:
+                sections.append(
+                    {
+                        "heading": heading or "Key Topic",
+                        "explanation": explanation,
+                        "key_points": key_points,
+                    }
+                )
+        return sections
+
+    @classmethod
     def parse_notes(cls, text: str) -> Dict[str, Any]:
         """
-        Parse and validate Notes response.
+        Parse, normalize, and validate Notes response.
         """
 
         notes = cls.parse_json(text)
@@ -493,10 +536,23 @@ class ResponseFormatter:
         if not isinstance(notes, dict):
             raise ResponseFormatterError("Invalid Notes format: expected an object.")
 
-        if not cls.validate_notes(notes):
+        normalized: Dict[str, Any] = {
+            **notes,
+            "title": cls._safe_string(notes.get("title")) or "Study Notes",
+            "summary": cls._safe_string(notes.get("summary") or notes.get("overview")),
+            "sections": cls._normalize_note_sections(notes.get("sections")),
+            "key_concepts": cls._normalize_note_list(notes.get("key_concepts") or notes.get("keyConcepts")),
+            "important_points": cls._normalize_note_list(notes.get("important_points") or notes.get("importantPoints")),
+            "revision_tips": cls._normalize_note_list(notes.get("revision_tips") or notes.get("revisionTips")),
+        }
+
+        if not normalized["summary"] and normalized["sections"]:
+            normalized["summary"] = normalized["sections"][0]["explanation"] or normalized["sections"][0]["heading"]
+
+        if not cls.validate_notes(normalized):
             raise ResponseFormatterError("Invalid Notes format.")
 
-        return notes
+        return normalized
 
     # Normalize Quiz Wrapper
 

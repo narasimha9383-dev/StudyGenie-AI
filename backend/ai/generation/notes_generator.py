@@ -55,8 +55,8 @@ class NotesGenerationError(NotesGeneratorError):
 class NotesGeneratorConfig:
     """Configuration for notes generation."""
 
-    max_tokens: int = 1536
-    repair_max_tokens: int = 3072
+    max_tokens: int = 4096
+    repair_max_tokens: int = 4096
     enable_json_repair: bool = True
 
     MIN_MAX_TOKENS = 256
@@ -70,13 +70,13 @@ class NotesGeneratorConfig:
         return cls(
             max_tokens=cls._read_int(
                 "NOTES_LLM_MAX_TOKENS",
-                default=1536,
+                default=4096,
                 minimum=cls.MIN_MAX_TOKENS,
                 maximum=cls.MAX_MAX_TOKENS,
             ),
             repair_max_tokens=cls._read_int(
                 "NOTES_LLM_REPAIR_MAX_TOKENS",
-                default=3072,
+                default=4096,
                 minimum=cls.MIN_REPAIR_TOKENS,
                 maximum=cls.MAX_REPAIR_TOKENS,
             ),

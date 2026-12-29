@@ -307,24 +307,38 @@ Question
 
     @classmethod
     def build_notes_prompt(cls, content: str) -> str:
-        """Generate structured study notes."""
+        """Generate detailed, exam-ready structured study notes."""
 
         return f"""
 ROLE: StudyGenie academic study assistant.
-TASK: Create concise, well-structured revision notes from the supplied material.
-SOURCE RULE: Every field and list item must be supported by the material. Do not
-add generic advice, external facts, examples, names, dates, or claims.
-QUALITY: Prioritise definitions, processes, comparisons, formulas, and explicit
-relationships. Omit an unsupported point instead of guessing.
-OUTPUT: Return only valid JSON. No markdown or commentary.
+TASK: Create comprehensive, detailed, exam-ready study notes strictly from the supplied material.
+SOURCE RULE: Every section, point, definition, comparison, formula, and example must be supported by the supplied material. Do not add external facts, fabricated dates, or unsupported claims.
+QUALITY: Be thorough and crystal-clear — explain WHY and HOW concepts work, not just short bullet fragments. Cover every major topic present in the material.
+OUTPUT: Return ONLY one valid JSON object. No markdown code fences or commentary outside JSON.
 
 Format:
 {{
-    "title": "",
-    "summary": "",
-    "key_concepts": [],
-    "important_points": [],
-    "revision_tips": []
+    "title": "Clear subject/chapter title",
+    "summary": "Thorough 4-6 sentence overview covering the core theme, scope, and key takeaways from the material.",
+    "sections": [
+        {{
+            "heading": "Topic or sub-chapter heading from the material",
+            "explanation": "Detailed multi-sentence explanation covering definitions, mechanisms, relationships, formulas, or examples supported by the text.",
+            "key_points": [
+                "Specific detailed takeaway grounded in the material",
+                "Another distinct mechanism, formula, comparison, or rule"
+            ]
+        }}
+    ],
+    "key_concepts": [
+        "Term: clear, detailed definition and role from the material"
+    ],
+    "important_points": [
+        "Detailed high-yield exam point, step-by-step process, formula, or comparison"
+    ],
+    "revision_tips": [
+        "Concrete revision checkpoint referencing the key topics/formulas above"
+    ]
 }}
 
 Study material
@@ -338,26 +352,39 @@ Study material
 
     @classmethod
     def build_quiz_prompt(cls, content: str, count: int = 10, difficulty: str = "Medium") -> str:
-        """Generate multiple-choice questions."""
+        """Generate multiple-choice questions inside a strict JSON object."""
 
+        diff_instruction = (
+            "a balanced mix of Easy, Medium, and Hard"
+            if str(difficulty).strip().lower() == "mixed"
+            else difficulty
+        )
         return f"""
 {cls.SYSTEM_PROMPT}
 
 ROLE: StudyGenie, an academic study assistant.
-TASK: Generate up to {count} {difficulty} multiple-choice questions.
-SOURCE RULE: Use only the supplied material. Never invent terms, facts, names, examples, or distractors.
-QUALITY: Test distinct important concepts. Each item needs exactly four distinct options, exactly one answer, and a short source-supported explanation. If four safe options are unavailable, omit that item.
-OUTPUT: Return only JSON; no markdown or commentary.
+TASK: Generate {count} {diff_instruction} multiple-choice questions strictly from the supplied material.
+SOURCE RULE: Use only the supplied material. Never invent terms, facts, names, or unsupported distractors.
+QUALITY: Test distinct important concepts across the full material. Each item MUST have:
+- a clear, specific question
+- exactly 4 distinct plausible options
+- "answer" matching the exact text of one of the 4 options
+- "difficulty": "Easy", "Medium", or "Hard"
+- a detailed 2-3 sentence "explanation" grounded in the material explaining why the answer is correct.
+OUTPUT: Return ONLY one valid JSON object with a "questions" array. No markdown code fences or commentary.
 
 Format:
-[
-    {{
-        "question": "",
-        "options": ["", "", "", ""],
-        "answer": "",
-        "explanation": ""
-    }}
-]
+{{
+    "questions": [
+        {{
+            "question": "",
+            "options": ["", "", "", ""],
+            "answer": "",
+            "difficulty": "Medium",
+            "explanation": ""
+        }}
+    ]
+}}
 
 Study material
 --------------

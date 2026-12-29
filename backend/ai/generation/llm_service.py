@@ -703,9 +703,12 @@ class LLMService:
             raw_env = os.getenv("LLM_PROVIDER", "").strip().lower()
             configured = raw_env if raw_env else ("gateway" if is_ai_gateway_enabled() else "qwen")
 
+        from core.config import IS_VERCEL
+
         self.connect_timeout = _env_float("LLM_CONNECT_TIMEOUT", 10.0)
         self.request_timeout = _env_float("LLM_REQUEST_TIMEOUT", _env_float("LOCAL_LLM_TIMEOUT", 45.0))
-        self.notes_timeout = _env_float("NOTES_LLM_TIMEOUT", max(self.request_timeout, 240.0))
+        default_notes_timeout = 45.0 if IS_VERCEL else max(self.request_timeout, 240.0)
+        self.notes_timeout = _env_float("NOTES_LLM_TIMEOUT", default_notes_timeout)
 
         if configured in {"gateway", "ai-gateway", "vercel", "gemini"}:
             self.provider_key = "gateway"

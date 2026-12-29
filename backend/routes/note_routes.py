@@ -164,12 +164,13 @@ def generate_pdf():
         except Exception as exc:
             logger.exception("Notes generation failed for %s", note_oid)
             err_code = getattr(exc, "code", None) or "GENERATION_FAILED"
+            err_status = int(getattr(exc, "status_code", 502) or 502)
             db.notes.update_one(
                 {"_id": note_oid, "user": user_oid},
                 {
                     "$set": {
                         "status": "failed",
-                        "error": {"code": err_code, "message": str(exc)[:500]},
+                        "error": {"code": err_code, "status": err_status, "message": str(exc)[:500]},
                         "updatedAt": utc_now(),
                     }
                 },
@@ -179,16 +180,20 @@ def generate_pdf():
         _run_job()
         saved = db.notes.find_one({"_id": note_oid, "user": user_oid}) or {}
         final_status = str(saved.get("status") or "failed")
+        saved_err = saved.get("error") or {}
+        http_status = 200 if final_status == "completed" else int(saved_err.get("status") or 502)
+        err_msg = str(saved_err.get("message") or "Study material generation failed. Please try again.")
         return jsonify(
             {
                 "success": final_status != "failed",
                 "status": final_status,
                 "noteId": str(note_oid),
                 "downloadUrl": download_url if final_status == "completed" else None,
-                "error": serialize_doc(saved.get("error")),
+                "message": "" if final_status == "completed" else err_msg,
+                "error": serialize_doc(saved_err) if final_status == "failed" else None,
                 "createdAt": serialize_doc({"d": now})["d"],
             }
-        ), (200 if final_status == "completed" else 502)
+        ), http_status
 
     threading.Thread(target=_run_job, daemon=True).start()
     return jsonify(

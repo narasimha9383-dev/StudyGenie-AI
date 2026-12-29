@@ -187,7 +187,8 @@ def _post_json(endpoint: str, body: Dict[str, Any], *, timeout: float) -> Dict[s
     raw = ""
     last_error: Optional[AIGatewayError] = None
 
-    for attempt in range(_MAX_RETRY_ATTEMPTS):
+    max_attempts = 2 if IS_VERCEL else _MAX_RETRY_ATTEMPTS
+    for attempt in range(max_attempts):
         req = Request(
             url,
             data=encoded_body,
@@ -206,7 +207,7 @@ def _post_json(endpoint: str, body: Dict[str, Any], *, timeout: float) -> Dict[s
             detail = _extract_error_detail(exc, token)
             msg, no_retry = _friendly_http_error(exc.code, detail)
             last_error = AIGatewayError(msg, status_code=exc.code, no_retry=no_retry)
-            if exc.code in _RETRYABLE_STATUS_CODES and attempt < _MAX_RETRY_ATTEMPTS - 1:
+            if exc.code in _RETRYABLE_STATUS_CODES and attempt < max_attempts - 1:
                 delay = min(3.0, 0.6 * (2 ** attempt))
                 logger.warning(
                     "Transient AI provider HTTP %s on %s (attempt %d/%d); retrying in %.1fs",
@@ -220,7 +221,7 @@ def _post_json(endpoint: str, body: Dict[str, Any], *, timeout: float) -> Dict[s
                 f"Vercel AI Gateway request timed out after {timeout:.0f}s.",
                 timeout=True,
             )
-            if attempt < _MAX_RETRY_ATTEMPTS - 1:
+            if attempt < max_attempts - 1:
                 time.sleep(min(3.0, 0.6 * (2 ** attempt)))
                 continue
             raise last_error from exc
@@ -230,7 +231,7 @@ def _post_json(endpoint: str, body: Dict[str, Any], *, timeout: float) -> Dict[s
                 f"Vercel AI Gateway connection failed: {reason}",
                 unavailable=True,
             )
-            if attempt < _MAX_RETRY_ATTEMPTS - 1:
+            if attempt < max_attempts - 1:
                 time.sleep(min(3.0, 0.6 * (2 ** attempt)))
                 continue
             raise last_error from exc

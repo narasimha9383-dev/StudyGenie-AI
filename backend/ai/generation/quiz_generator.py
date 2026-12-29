@@ -34,7 +34,7 @@ class QuizGenerator:
     MAX_COUNT = 50
 
     DEFAULT_DIFFICULTY = "Medium"
-    VALID_DIFFICULTIES = {"Easy", "Medium", "Hard"}
+    VALID_DIFFICULTIES = {"Easy", "Medium", "Hard", "Mixed"}
 
     def __init__(
         self,
@@ -108,7 +108,7 @@ class QuizGenerator:
         """Generate raw JSON response from the LLM."""
 
         try:
-            return self.llm_service.generate_json(prompt=prompt)
+            return self.llm_service.generate_json(prompt=prompt, max_tokens=3072)
 
         except LLMGenerationError as error:
             logger.exception("Quiz LLM generation failed.")
