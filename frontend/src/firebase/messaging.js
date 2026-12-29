@@ -132,9 +132,37 @@ export async function syncExistingPushToken() {
   }
 }
 
-export async function showLocalNotification({ title, body, route = "/notifications", tag = "" }) {
+export async function showLocalNotification({
+  title,
+  body,
+  route = "/notifications",
+  tag = "",
+  image = "",
+  actions = [],
+  vibrate = null,
+  actionRoutes = null,
+}) {
   if (typeof window === "undefined" || !("Notification" in window)) return false;
   if (Notification.permission !== "granted") return false;
+
+  const cleanActions = Array.isArray(actions)
+    ? actions
+        .slice(0, 2)
+        .filter((a) => a && a.action && a.title)
+        .map((a) => ({ action: String(a.action), title: String(a.title) }))
+    : [];
+
+  const resolvedActionRoutes =
+    actionRoutes && typeof actionRoutes === "object"
+      ? actionRoutes
+      : Array.isArray(actions)
+        ? Object.fromEntries(
+            actions
+              .slice(0, 2)
+              .filter((a) => a && a.action && a.route)
+              .map((a) => [String(a.action), String(a.route)])
+          )
+        : {};
 
   const opts = {
     body: body || "",
@@ -142,9 +170,15 @@ export async function showLocalNotification({ title, body, route = "/notificatio
     badge: "/favicon-96x96.png",
     tag: tag || `sg-fg-${Date.now()}`,
     renotify: true,
-    vibrate: [200, 100, 200],
-    data: { route },
+    vibrate: Array.isArray(vibrate) && vibrate.length ? vibrate : [200, 100, 200, 100, 300],
+    data: { route, actionRoutes: resolvedActionRoutes },
   };
+  if (image) {
+    opts.image = image;
+  }
+  if (cleanActions.length) {
+    opts.actions = cleanActions;
+  }
 
   try {
     if ("serviceWorker" in navigator) {
@@ -161,8 +195,9 @@ export async function showLocalNotification({ title, body, route = "/notificatio
   }
 
   try {
-    // Desktop-only fallback (Android Chrome forbids `new Notification()`).
-    new Notification(title || "StudyGenie AI", opts);
+    // Desktop-only fallback (Android Chrome forbids `new Notification()` and `actions`).
+    const { actions: _unusedActions, ...desktopOpts } = opts;
+    new Notification(title || "StudyGenie AI", desktopOpts);
     return true;
   } catch {
     return false;

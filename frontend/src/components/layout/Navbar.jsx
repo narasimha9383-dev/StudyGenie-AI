@@ -38,8 +38,27 @@ export default function Navbar({ sidebarOpen = false, onOpenSidebar = () => {} }
       const body = payload?.notification?.body || payload?.data?.body || "";
       const route = payload?.data?.route || "/notifications";
       const tag = payload?.data?.tag || (payload?.data?.notificationId ? `sg-${payload.data.notificationId}` : "");
+      const image = payload?.notification?.image || payload?.data?.image || "";
+      let actions = [];
+      let actionRoutes = {};
+      let vibrate = null;
+      try {
+        if (payload?.data?.actions) actions = JSON.parse(payload.data.actions);
+      } catch {
+        actions = [];
+      }
+      try {
+        if (payload?.data?.actionRoutes) actionRoutes = JSON.parse(payload.data.actionRoutes);
+      } catch {
+        actionRoutes = {};
+      }
+      try {
+        if (payload?.data?.vibrate) vibrate = JSON.parse(payload.data.vibrate);
+      } catch {
+        vibrate = null;
+      }
       if (body) {
-        showLocalNotification({ title, body, route, tag });
+        showLocalNotification({ title, body, route, tag, image, actions, actionRoutes, vibrate });
       }
     }).then((fn) => {
       if (active) unsub = fn;

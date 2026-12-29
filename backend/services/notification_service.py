@@ -23,7 +23,7 @@ from pymongo import ReturnDocument
 
 from core.db import get_db, to_object_id, utc_now
 from core.errors import APIError
-from services import push_service, slogan_engine
+from services import push_service, push_templates, slogan_engine
 
 logger = logging.getLogger("StudyGenie.Notifications")
 
@@ -132,6 +132,12 @@ def create_notification(
     send_push: bool = True,
     ttl_seconds: int = 14400,
     metadata: dict[str, Any] | None = None,
+    image: str = "",
+    actions: list[dict[str, str]] | None = None,
+    vibrate: list[int] | None = None,
+    badge_label: str = "",
+    accent: str = "",
+    personalize: bool = True,
 ) -> tuple[dict[str, Any] | None, bool]:
     """Persist a notification (deduplicated by slot_key) and optionally fire FCM push.
 
@@ -144,14 +150,36 @@ def create_notification(
             if existing:
                 return existing, False
 
+        tpl = push_templates.decorate_notification(
+            user_oid,
+            category=category,
+            title=title,
+            message=message,
+            route=route,
+            personalize=personalize,
+        )
+        final_title = tpl["title"]
+        final_message = tpl["message"]
+        final_route = str(route or tpl["route"] or "").strip()
+        final_image = str(image or tpl["image"] or "").strip()
+        final_actions = actions if actions is not None else tpl["actions"]
+        final_vibrate = vibrate if vibrate is not None else tpl["vibrate"]
+        final_badge_label = str(badge_label or tpl["badgeLabel"] or "").strip()
+        final_accent = str(accent or tpl["accent"] or "#39ff14").strip()
+
         now = created_at or utc_now()
         doc: dict[str, Any] = {
             "user": user_oid,
             "type": str(notif_type or "info"),
             "category": str(category or "general"),
-            "title": str(title or "StudyGenie Notification").strip()[:160],
-            "message": str(message or "").strip()[:500],
-            "route": str(route or "").strip(),
+            "title": str(final_title or "StudyGenie Notification").strip()[:160],
+            "message": str(final_message or "").strip()[:500],
+            "route": final_route,
+            "image": final_image,
+            "actions": final_actions,
+            "badgeLabel": final_badge_label,
+            "accent": final_accent,
+            "vibrate": final_vibrate,
             "isRead": False,
             "readAt": None,
             "slotKey": str(slot_key or ""),
@@ -177,6 +205,10 @@ def create_notification(
                 notification_id=str(doc["_id"]),
                 ttl_seconds=ttl_seconds,
                 slogan_id=slogan_id,
+                image=final_image,
+                actions=final_actions,
+                vibrate=final_vibrate,
+                badge_label=final_badge_label,
             )
             delivery_status = push_res.get("status") or "in_app_only"
             doc["deliveryStatus"] = delivery_status
@@ -385,6 +417,42 @@ def dispatch_due_study_reminders_all_users(*, now: datetime | None = None, sourc
     return totals
 
 
+def compute_next_reminder(prefs: dict[str, Any], now: datetime | None = None) -> dict[str, Any] | None:
+    """Compute the next upcoming enabled daily study reminder slot in the user's timezone."""
+    if not prefs.get("dailyReminders", True):
+        return None
+    slots_enabled = prefs.get("slots") or {}
+    local_now, norm_tz = _local_now(prefs.get("timezone") or DEFAULT_TIMEZONE, now)
+
+    candidates: list[tuple[datetime, dict[str, Any]]] = []
+    for day_offset in (0, 1):
+        base_date = local_now + timedelta(days=day_offset)
+        for slot in DAILY_REMINDER_SLOTS:
+            if not slots_enabled.get(slot["code"], True):
+                continue
+            slot_dt = base_date.replace(hour=slot["hour"], minute=0, second=0, microsecond=0)
+            if slot_dt > local_now:
+                candidates.append((slot_dt, slot))
+
+    if not candidates:
+        return None
+    candidates.sort(key=lambda pair: pair[0])
+    next_dt, next_slot = candidates[0]
+    in_minutes = max(1, int((next_dt - local_now).total_seconds() // 60))
+    return {
+        "code": next_slot["code"],
+        "label": next_slot["label"],
+        "category": next_slot["category"],
+        "description": next_slot["description"],
+        "route": next_slot["route"],
+        "scheduledAt": next_dt.astimezone(timezone.utc).isoformat(),
+        "localDate": next_dt.strftime("%Y-%m-%d"),
+        "inMinutes": in_minutes,
+        "timezone": norm_tz,
+        "isTomorrow": next_dt.date() != local_now.date(),
+    }
+
+
 def list_notifications(
     user_oid,
     *,
@@ -404,11 +472,15 @@ def list_notifications(
     items = list(db.notifications.find(query).sort([("createdAt", -1)]).limit(capped_limit))
     unread_count = db.notifications.count_documents({"user": user_oid, "isRead": False})
     user = db.users.find_one({"_id": user_oid}, {"notificationPreferences": 1}) or {}
+    prefs = get_user_preferences(user)
     return {
         "notifications": items,
         "unreadCount": unread_count,
-        "preferences": get_user_preferences(user),
+        "preferences": prefs,
+        "nextReminder": compute_next_reminder(prefs),
+        "templates": push_templates.get_template_catalog(),
         "pushConfigured": push_service.is_push_configured(),
+        "firebaseProjectId": push_service.get_firebase_project_id(),
         "devices": push_service.list_devices(user_oid),
         "availableTimezones": list(COMMON_TIMEZONES),
         "sloganCount": slogan_engine.total_slogan_count(),
@@ -489,22 +561,40 @@ def update_preferences(user_oid, payload: dict[str, Any]) -> dict[str, Any]:
     return next_prefs
 
 
-def send_test_focus_reminder(user_oid) -> dict[str, Any] | None:
+def send_test_focus_reminder(user_oid, category: str = "evening") -> dict[str, Any] | None:
     user = get_db().users.find_one({"_id": user_oid}, {"notificationPreferences": 1}) or {}
     prefs = get_user_preferences(user)
-    slogan = slogan_engine.pick_slogan(user_oid, "evening")
+    tpl_key = push_templates.resolve_template_key(category)
+
+    if tpl_key == "material_ready":
+        doc, _ = create_notification(
+            user_oid,
+            notif_type="material_ready",
+            category="notes",
+            title="Your study notes are ready! 📚",
+            message='Buddy, detailed notes for "Exam Prep Preview" are prepared. Come and start learning!',
+            route="/notes",
+            user_timezone=prefs["timezone"],
+            send_push=True,
+            ttl_seconds=3600,
+            metadata={"test": True, "templateKey": "material_ready", "timezone": prefs["timezone"]},
+        )
+        return doc
+
+    slogan = slogan_engine.pick_slogan(user_oid, tpl_key)
+    route_by_slot = {slot["category"]: slot["route"] for slot in DAILY_REMINDER_SLOTS}
     doc, _ = create_notification(
         user_oid,
         notif_type="focus_reminder",
-        category="evening",
+        category=tpl_key,
         title=slogan["title"],
         message=slogan["message"],
-        route="/planner",
+        route=route_by_slot.get(tpl_key, "/planner"),
         slogan_id=slogan["id"],
         user_timezone=prefs["timezone"],
         send_push=True,
         ttl_seconds=3600,
-        metadata={"test": True, "timezone": prefs["timezone"], "sloganId": slogan["id"]},
+        metadata={"test": True, "templateKey": tpl_key, "timezone": prefs["timezone"], "sloganId": slogan["id"]},
     )
     return doc
 
@@ -512,12 +602,15 @@ def send_test_focus_reminder(user_oid) -> dict[str, Any] | None:
 def get_push_status(user_oid, *, is_admin: bool = False) -> dict[str, Any]:
     devices = push_service.list_devices(user_oid)
     user = get_db().users.find_one({"_id": user_oid}, {"notificationPreferences": 1}) or {}
+    prefs = get_user_preferences(user)
     info: dict[str, Any] = {
         "pushConfigured": push_service.is_push_configured(),
         "firebaseProjectId": push_service.get_firebase_project_id(),
         "registeredDevices": len(devices),
         "devices": devices,
-        "preferences": get_user_preferences(user),
+        "preferences": prefs,
+        "nextReminder": compute_next_reminder(prefs),
+        "templates": push_templates.get_template_catalog(),
         "sloganCount": slogan_engine.total_slogan_count(),
     }
     if is_admin:

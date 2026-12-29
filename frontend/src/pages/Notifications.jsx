@@ -12,6 +12,7 @@ import {
   Globe,
   RefreshCw,
   Smartphone,
+  Sparkles,
   Trash2,
 } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -31,11 +32,35 @@ const FILTERS = [
 ];
 
 const DEFAULT_SLOTS = [
-  { code: "06", label: "6:00 AM", description: "Morning motivation" },
-  { code: "12", label: "12:00 PM", description: "Afternoon motivation" },
-  { code: "15", label: "3:00 PM", description: "Afternoon productivity" },
-  { code: "18", label: "6:00 PM", description: "Evening study & revision" },
+  { code: "06", label: "6:00 AM", description: "Morning motivation", category: "morning" },
+  { code: "12", label: "12:00 PM", description: "Afternoon motivation", category: "afternoon" },
+  { code: "15", label: "3:00 PM", description: "Afternoon productivity", category: "productivity" },
+  { code: "18", label: "6:00 PM", description: "Evening study & revision", category: "evening" },
 ];
+
+const DEFAULT_TEMPLATES = [
+  { key: "morning", label: "Morning 6 AM", badgeLabel: "6:00 AM · Morning Boost", banner: "/push-banner-morning.png", accent: "#39ff14" },
+  { key: "afternoon", label: "Afternoon 12 PM", badgeLabel: "12:00 PM · Midday Check-In", banner: "/push-banner-afternoon.png", accent: "#00e5ff" },
+  { key: "productivity", label: "Sprint 3 PM", badgeLabel: "3:00 PM · Focus Sprint", banner: "/push-banner-productivity.png", accent: "#ffb300" },
+  { key: "evening", label: "Evening 6 PM", badgeLabel: "6:00 PM · Revision Fire", banner: "/push-banner-evening.png", accent: "#a855f7" },
+  { key: "material_ready", label: "Material Ready", badgeLabel: "Material Ready", banner: "/push-banner-material.png", accent: "#39ff14" },
+];
+
+const formatCountdown = (scheduledAtIso, fallbackMinutes = 0, nowMs = Date.now()) => {
+  let mins = Number(fallbackMinutes || 0);
+  if (scheduledAtIso) {
+    const targetMs = new Date(scheduledAtIso).getTime();
+    if (!Number.isNaN(targetMs)) {
+      mins = Math.max(0, Math.round((targetMs - nowMs) / 60000));
+    }
+  }
+  if (mins <= 1) return "in < 1m";
+  const hrs = Math.floor(mins / 60);
+  const rem = mins % 60;
+  if (hrs <= 0) return `in ${rem}m`;
+  if (rem === 0) return `in ${hrs}h`;
+  return `in ${hrs}h ${rem}m`;
+};
 
 const formatTimeAgo = (iso) => {
   if (!iso) return "";
@@ -74,6 +99,10 @@ export default function Notifications() {
   const [pushConfigured, setPushConfigured] = useState(true);
   const [firebaseProjectId, setFirebaseProjectId] = useState("");
   const [schedule, setSchedule] = useState(DEFAULT_SLOTS);
+  const [templates, setTemplates] = useState(DEFAULT_TEMPLATES);
+  const [testTemplate, setTestTemplate] = useState("evening");
+  const [nextReminder, setNextReminder] = useState(null);
+  const [clockNow, setClockNow] = useState(() => Date.now());
   const [timezones, setTimezones] = useState(["Asia/Kolkata", "UTC"]);
   const [sloganCount, setSloganCount] = useState(128);
   const [prefs, setPrefs] = useState({
@@ -112,6 +141,8 @@ export default function Notifications() {
       if (typeof data.pushConfigured === "boolean") setPushConfigured(data.pushConfigured);
       setFirebaseProjectId(String(data.firebaseProjectId || ""));
       if (Array.isArray(data.schedule) && data.schedule.length) setSchedule(data.schedule);
+      if (Array.isArray(data.templates) && data.templates.length) setTemplates(data.templates);
+      setNextReminder(data.nextReminder || null);
       if (Array.isArray(data.availableTimezones) && data.availableTimezones.length) {
         const detected = getLocalTimezone();
         const merged = Array.from(new Set([data.preferences?.timezone || "Asia/Kolkata", detected, ...data.availableTimezones]));
@@ -144,6 +175,11 @@ export default function Notifications() {
   useEffect(() => {
     load();
   }, [load]);
+
+  useEffect(() => {
+    const id = setInterval(() => setClockNow(Date.now()), 60000);
+    return () => clearInterval(id);
+  }, []);
 
   const enablePush = async () => {
     setEnablingPush(true);
@@ -188,6 +224,10 @@ export default function Notifications() {
       const { data } = await api.put("/notifications/preferences", nextPartial);
       if (data.preferences) setPrefs(data.preferences);
       setNotice("Notification preferences saved.");
+      // Refresh server-calculated next reminder countdown for updated timezone/slots.
+      api.get("/notifications/status").then((res) => {
+        if ("nextReminder" in (res.data || {})) setNextReminder(res.data.nextReminder || null);
+      }).catch(() => {});
     } catch (requestError) {
       setPrefs(previous);
       setError(requestError.response?.data?.message || "Could not save preferences.");
@@ -237,7 +277,7 @@ export default function Notifications() {
     setError("");
     setNotice("");
     try {
-      const { data } = await api.post("/notifications/test-push");
+      const { data } = await api.post("/notifications/test-push", { category: testTemplate });
       const notif = data.notification;
       if (notif) {
         setItems((prev) => [notif, ...prev]);
@@ -251,8 +291,11 @@ export default function Notifications() {
             body: notif.message,
             route: notif.route || "/notifications",
             tag: `sg-${notif._id}`,
+            image: notif.image || "",
+            actions: notif.actions || [],
+            vibrate: notif.vibrate || null,
           });
-          setNotice("Real push sent! Check your notification bar (also try closing Chrome right after tapping to verify background mode).");
+          setNotice("Rich push sent! Check your notification shade (also try closing Chrome right after tapping to verify background mode).");
         } else if (status === "no_devices") {
           setNotice("Saved in-app! Tap 'Enable Background Push' above to receive it on your phone even when closed.");
         } else if (status === "unconfigured") {
@@ -269,6 +312,10 @@ export default function Notifications() {
   };
 
   const unreadLabel = useMemo(() => (unreadCount > 0 ? `${unreadCount} unread` : "All caught up"), [unreadCount]);
+  const activeTemplate = useMemo(
+    () => templates.find((t) => t.key === testTemplate) || templates[0] || DEFAULT_TEMPLATES[3],
+    [templates, testTemplate]
+  );
 
   return (
     <section className="mx-auto max-w-4xl space-y-6 pb-10">
@@ -318,12 +365,18 @@ export default function Notifications() {
       <section className="rounded-2xl border border-[#39ff14]/35 bg-[radial-gradient(circle_at_95%_0%,rgba(57,255,20,.14),transparent_42%),#0d1110] p-5 sm:p-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <div className="flex items-center gap-2 text-[#65ff45]">
+            <div className="flex flex-wrap items-center gap-2 text-[#65ff45]">
               <BellRing size={18} />
               <h2 className="text-sm font-semibold uppercase tracking-[.16em]">Phone &amp; Desktop Push Alerts</h2>
+              {nextReminder && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-[#39ff14]/35 bg-[#39ff14]/10 px-2.5 py-0.5 text-[10px] font-semibold tracking-normal text-[#b8ffad]">
+                  <Clock3 size={11} className="text-[#65ff45]" />
+                  Next: {nextReminder.label}{nextReminder.isTomorrow ? " (Tomorrow)" : ""} · {formatCountdown(nextReminder.scheduledAt, nextReminder.inMinutes, clockNow)}
+                </span>
+              )}
             </div>
             <p className="mt-2 max-w-xl text-xs leading-5 text-zinc-300">
-              Allow StudyGenie AI to send gentle study reminders at <b>6 AM, 12 PM, 3 PM &amp; 6 PM</b> and instant alerts when your PDFs, notes, quizzes, or flashcards finish — even while you watch YouTube or close Chrome.
+              Rich banner push alerts with quick-action buttons at <b>6 AM, 12 PM, 3 PM &amp; 6 PM</b> ({prefs.timezone}) plus instant alerts when your PDFs, notes, quizzes, or flashcards finish — even while you watch YouTube or close Chrome.
             </p>
           </div>
           <div className="flex shrink-0 flex-wrap gap-2">
@@ -340,11 +393,46 @@ export default function Notifications() {
               type="button"
               disabled={busy}
               onClick={sendTest}
-              className="inline-flex items-center gap-2 rounded-xl border border-white/15 px-3.5 py-2.5 text-xs font-medium text-zinc-200 transition hover:border-[#39ff14]/45 hover:text-[#65ff45] disabled:opacity-50"
+              className="inline-flex items-center gap-2 rounded-xl border border-[#39ff14]/40 bg-[#39ff14]/10 px-3.5 py-2.5 text-xs font-semibold text-[#b8ffad] transition hover:bg-[#39ff14]/20 disabled:opacity-50"
             >
-              <Flame size={14} className="text-[#65ff45]" /> Send Test Push
+              <Sparkles size={14} className="text-[#65ff45]" /> Send Test Push
             </button>
           </div>
+        </div>
+
+        {/* Rich Template Selector & Preview */}
+        <div className="mt-4 rounded-xl border border-white/10 bg-black/35 p-3">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-wrap gap-1.5">
+              {templates.map((tpl) => {
+                const selected = tpl.key === testTemplate;
+                return (
+                  <button
+                    key={tpl.key}
+                    type="button"
+                    onClick={() => setTestTemplate(tpl.key)}
+                    className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition ${
+                      selected
+                        ? "border-[#39ff14]/60 bg-[#39ff14]/15 text-[#b8ffad]"
+                        : "border-white/10 bg-white/[.03] text-zinc-400 hover:border-white/25 hover:text-zinc-200"
+                    }`}
+                  >
+                    {tpl.label}
+                  </button>
+                );
+              })}
+            </div>
+            <span className="text-[10px] text-zinc-500">Pick a template, then tap <b className="text-zinc-300">Send Test Push</b></span>
+          </div>
+          {activeTemplate?.banner && (
+            <div className="mt-3 overflow-hidden rounded-xl border border-white/10 bg-[#090d0c]">
+              <img
+                src={activeTemplate.banner}
+                alt={`${activeTemplate.label} notification banner preview`}
+                className="h-28 w-full object-cover sm:h-36"
+              />
+            </div>
+          )}
         </div>
 
         {/* Helpful setup guidance when needed */}
@@ -527,87 +615,143 @@ export default function Notifications() {
           ))}
         </div>
       ) : items.length ? (
-        <div className="space-y-3">
+        <div className="space-y-4">
           {items.map((notif) => {
             const isMaterial = notif.type === "material_ready";
             const Icon = isMaterial ? FileCheck2 : Flame;
             const badge = statusBadge(notif.deliveryStatus);
+            const accent = notif.accent || (isMaterial ? "#38bdf8" : "#39ff14");
+            const actions = Array.isArray(notif.actions) ? notif.actions.slice(0, 2) : [];
             return (
               <article
                 key={notif._id}
                 onClick={() => markRead(notif)}
-                className={`rounded-2xl border p-4 transition ${
+                className={`overflow-hidden rounded-2xl border transition ${
                   notif.isRead
                     ? "border-white/10 bg-[#0d1110]"
-                    : "border-[#39ff14]/40 bg-[#39ff14]/[.06] shadow-[0_0_20px_rgba(57,255,20,.06)]"
+                    : "border-[#39ff14]/45 bg-[#39ff14]/[.06] shadow-[0_0_24px_rgba(57,255,20,.08)]"
                 }`}
               >
-                <div className="flex items-start gap-3">
-                  <span
-                    className={`mt-0.5 grid h-10 w-10 shrink-0 place-items-center rounded-xl border ${
-                      isMaterial
-                        ? "border-sky-400/30 bg-sky-400/10 text-sky-300"
-                        : "border-[#39ff14]/35 bg-[#39ff14]/10 text-[#65ff45]"
-                    }`}
-                  >
-                    <Icon size={18} />
-                  </span>
-
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="text-sm font-semibold text-white">{notif.title}</h3>
-                      {!notif.isRead && <span className="h-2 w-2 rounded-full bg-[#39ff14]" aria-label="Unread" />}
-                      <span className="ml-auto text-[11px] text-zinc-500">{formatTimeAgo(notif.createdAt)}</span>
-                    </div>
-                    <p className="mt-1 text-xs leading-5 text-zinc-300">{notif.message}</p>
-                    {notif.pushStats?.lastError && (
-                      <p className="mt-1.5 rounded-lg border border-red-400/20 bg-red-500/10 px-2.5 py-1 text-[11px] text-red-200">
-                        {notif.pushStats.lastError}
-                      </p>
-                    )}
-
-                    <div className="mt-3 flex flex-wrap items-center gap-2">
-                      <span className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${badge.cls}`}>
-                        {badge.text}
+                {notif.image && (
+                  <div className="relative h-32 w-full overflow-hidden border-b border-white/10 bg-black sm:h-40">
+                    <img
+                      src={notif.image}
+                      alt={notif.badgeLabel || notif.title}
+                      loading="lazy"
+                      className="h-full w-full object-cover"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-[#0d1110]/90 via-transparent to-transparent" />
+                    <div className="absolute bottom-2.5 left-3 right-3 flex items-center justify-between gap-2">
+                      {notif.badgeLabel && (
+                        <span
+                          className="rounded-full border px-2.5 py-0.5 text-[10px] font-semibold backdrop-blur-md"
+                          style={{
+                            borderColor: `${accent}66`,
+                            backgroundColor: "rgba(9, 13, 12, 0.78)",
+                            color: accent,
+                          }}
+                        >
+                          {notif.badgeLabel}
+                        </span>
+                      )}
+                      <span className="rounded-full bg-black/70 px-2 py-0.5 text-[10px] text-zinc-300 backdrop-blur-md">
+                        {formatTimeAgo(notif.createdAt)}
                       </span>
-                      {notif.route && (
-                        <Link
-                          to={notif.route}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            markRead(notif);
-                          }}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 px-3 py-1 text-xs font-medium text-zinc-200 transition hover:border-[#39ff14]/45 hover:text-[#65ff45]"
-                        >
-                          Open <ArrowRight size={12} />
-                        </Link>
-                      )}
-                      {!notif.isRead && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            markRead(notif);
-                          }}
-                          className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-zinc-400 hover:text-[#65ff45]"
-                        >
-                          <Check size={12} /> Mark read
-                        </button>
-                      )}
                     </div>
                   </div>
+                )}
 
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      remove(notif);
-                    }}
-                    aria-label="Delete notification"
-                    className="rounded-lg p-1.5 text-zinc-600 transition hover:bg-red-500/10 hover:text-red-300"
-                  >
-                    <Trash2 size={14} />
-                  </button>
+                <div className="p-4">
+                  <div className="flex items-start gap-3">
+                    <span
+                      className="mt-0.5 grid h-10 w-10 shrink-0 place-items-center rounded-xl border"
+                      style={{
+                        borderColor: `${accent}55`,
+                        backgroundColor: `${accent}18`,
+                        color: accent,
+                      }}
+                    >
+                      <Icon size={18} />
+                    </span>
+
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="text-sm font-semibold text-white">{notif.title}</h3>
+                        {!notif.isRead && <span className="h-2 w-2 rounded-full bg-[#39ff14]" aria-label="Unread" />}
+                        {!notif.image && (
+                          <span className="ml-auto text-[11px] text-zinc-500">{formatTimeAgo(notif.createdAt)}</span>
+                        )}
+                      </div>
+                      <p className="mt-1 text-xs leading-5 text-zinc-300">{notif.message}</p>
+                      {notif.pushStats?.lastError && (
+                        <p className="mt-1.5 rounded-lg border border-red-400/20 bg-red-500/10 px-2.5 py-1 text-[11px] text-red-200">
+                          {notif.pushStats.lastError}
+                        </p>
+                      )}
+
+                      <div className="mt-3 flex flex-wrap items-center gap-2">
+                        <span className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${badge.cls}`}>
+                          {badge.text}
+                        </span>
+                        {actions.length > 0 ? (
+                          actions.map((act, idx) => (
+                            <Link
+                              key={`${notif._id}-${act.action}-${idx}`}
+                              to={act.route || notif.route || "/planner"}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                markRead(notif);
+                              }}
+                              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                                idx === 0
+                                  ? "bg-[#39ff14] text-[#071006] hover:brightness-110"
+                                  : "border border-white/15 bg-white/[.03] text-zinc-200 hover:border-[#39ff14]/45 hover:text-[#65ff45]"
+                              }`}
+                            >
+                              {act.title} <ArrowRight size={12} />
+                            </Link>
+                          ))
+                        ) : (
+                          notif.route && (
+                            <Link
+                              to={notif.route}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                markRead(notif);
+                              }}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 px-3 py-1 text-xs font-medium text-zinc-200 transition hover:border-[#39ff14]/45 hover:text-[#65ff45]"
+                            >
+                              Open <ArrowRight size={12} />
+                            </Link>
+                          )
+                        )}
+                        {!notif.isRead && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              markRead(notif);
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-zinc-400 hover:text-[#65ff45]"
+                          >
+                            <Check size={12} /> Mark read
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        remove(notif);
+                      }}
+                      aria-label="Delete notification"
+                      className="rounded-lg p-1.5 text-zinc-600 transition hover:bg-red-500/10 hover:text-red-300"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
                 </div>
               </article>
             );

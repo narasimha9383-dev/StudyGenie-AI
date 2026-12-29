@@ -102,7 +102,9 @@ def remove_device(device_id: str):
 @notification_bp.post("/test-push")
 @require_auth
 def test_reminder():
-    notif = notification_service.send_test_focus_reminder(g.user_oid)
+    body = request.get_json(silent=True) or {}
+    category = str(body.get("category") or "evening").strip().lower() or "evening"
+    notif = notification_service.send_test_focus_reminder(g.user_oid, category=category)
     return jsonify({"success": True, "notification": serialize_doc(notif)}), 201
 
 

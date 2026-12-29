@@ -21,7 +21,8 @@ import core.db as core_db  # noqa: E402
 from app import create_app  # noqa: E402
 from core.auth import generate_token  # noqa: E402
 from core.db import utc_now  # noqa: E402
-from services import notification_service, push_service, slogan_engine  # noqa: E402
+import json  # noqa: E402
+from services import notification_service, push_service, push_templates, slogan_engine  # noqa: E402
 from tests.test_flask_backend import FakeDB  # noqa: E402
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -47,6 +48,9 @@ class _FakeMessaging:
         return kwargs
 
     def WebpushNotification(self, **kwargs):
+        return kwargs
+
+    def WebpushNotificationAction(self, **kwargs):
         return kwargs
 
     def WebpushFCMOptions(self, **kwargs):
@@ -78,8 +82,9 @@ class PushNotificationSystemTest(unittest.TestCase):
         self.db_patch = patch.object(core_db, "_db", self.db)
         self.notif_db_patch = patch.object(notification_service, "get_db", return_value=self.db)
         self.push_db_patch = patch.object(push_service, "get_db", return_value=self.db)
+        self.tpl_db_patch = patch.object(push_templates, "get_db", return_value=self.db)
         self.slogan_db_patch = patch.object(slogan_engine, "get_db", return_value=self.db)
-        for p in (self.db_patch, self.notif_db_patch, self.push_db_patch, self.slogan_db_patch):
+        for p in (self.db_patch, self.notif_db_patch, self.push_db_patch, self.tpl_db_patch, self.slogan_db_patch):
             p.start()
 
         self.app = create_app()
@@ -93,7 +98,7 @@ class PushNotificationSystemTest(unittest.TestCase):
         self.other_headers = {"Authorization": f"Bearer {generate_token(self.other_user_id)}"}
 
     def tearDown(self):
-        for p in (self.slogan_db_patch, self.push_db_patch, self.notif_db_patch, self.db_patch):
+        for p in (self.slogan_db_patch, self.tpl_db_patch, self.push_db_patch, self.notif_db_patch, self.db_patch):
             p.stop()
 
     def test_slogan_bank_has_at_least_30_unique_per_slot_and_avoids_repeats(self):
@@ -225,6 +230,161 @@ class PushNotificationSystemTest(unittest.TestCase):
         self.assertEqual(self.client.put("/api/notifications/read-all", headers=self.headers).status_code, 200)
         self.assertEqual(self.client.get("/api/notifications/unread-count", headers=self.headers).get_json()["unreadCount"], 0)
         self.assertEqual(self.client.delete(f"/api/notifications/{nid}", headers=self.headers).status_code, 200)
+
+    def test_rich_template_banners_exist_and_personalize_with_live_stats(self):
+        public_dir = BACKEND_ROOT.parent / "frontend" / "public"
+        catalog = push_templates.get_template_catalog()
+        self.assertEqual(len(catalog), 5)
+        for tpl in catalog:
+            banner_path = public_dir / tpl["banner"].lstrip("/")
+            self.assertTrue(banner_path.is_file(), f"Missing banner: {banner_path}")
+            self.assertGreater(banner_path.stat().st_size, 10_000, f"Banner too small: {banner_path}")
+            self.assertEqual(len(tpl["actions"]), 2)
+
+        now = datetime.now(timezone.utc)
+        for days_ago in (0, 1, 2):
+            self.db.plannertasks.insert_one({
+                "user": self.user_id,
+                "status": "completed",
+                "completedAt": now - timedelta(days=days_ago),
+            })
+        self.db.flashcards.insert_one({"user": self.user_id, "isLearned": False})
+        self.db.flashcards.insert_one({"user": self.user_id, "isLearned": False})
+        self.db.quizzes.insert_one({
+            "user": self.user_id,
+            "attempts": [{"score": 2, "total": 5, "submittedAt": now}],
+        })
+
+        morning = push_templates.decorate_notification(
+            self.user_id,
+            category="morning",
+            title="Hey buddy! Wake up!",
+            message="Time to learn.",
+            route="/planner",
+        )
+        self.assertIn("Ravi", morning["title"])
+        self.assertIn("3-day streak", morning["message"])
+        self.assertEqual(morning["image"], "/push-banner-morning.png")
+
+        sprint = push_templates.decorate_notification(
+            self.user_id,
+            category="productivity",
+            title="Focus sprint!",
+            message="Let's go.",
+            route="/flashcards",
+        )
+        self.assertIn("2 flashcards", sprint["message"])
+
+        evening = push_templates.decorate_notification(
+            self.user_id,
+            category="evening",
+            title="Revision time!",
+            message="One last push.",
+            route="/quiz",
+        )
+        self.assertIn("1 weak quiz", evening["message"])
+
+    def test_next_reminder_countdown_and_category_test_push(self):
+        prefs = {
+            "dailyReminders": True,
+            "materialReady": True,
+            "timezone": "Asia/Kolkata",
+            "slots": {"06": True, "12": False, "15": True, "18": True},
+        }
+        # 10:30 IST -> 12:00 disabled, so next is 15:00 IST (270 mins)
+        now_ist = datetime(2026, 12, 29, 10, 30, tzinfo=IST)
+        nxt = notification_service.compute_next_reminder(prefs, now=now_ist)
+        self.assertIsNotNone(nxt)
+        self.assertEqual(nxt["code"], "15")
+        self.assertEqual(nxt["inMinutes"], 270)
+        self.assertFalse(nxt["isTomorrow"])
+
+        # 20:00 IST -> rolls over to tomorrow 06:00 IST
+        late_ist = datetime(2026, 12, 29, 20, 0, tzinfo=IST)
+        nxt_tom = notification_service.compute_next_reminder(prefs, now=late_ist)
+        self.assertEqual(nxt_tom["code"], "06")
+        self.assertTrue(nxt_tom["isTomorrow"])
+
+        # Disabled master toggle -> None
+        self.assertIsNone(notification_service.compute_next_reminder({**prefs, "dailyReminders": False}, now=now_ist))
+
+        # Test push supports category selection across all 5 templates
+        fake_fcm = _FakeMessaging()
+        with patch.object(push_service, "get_firebase_messaging", return_value=fake_fcm):
+            self.client.post(
+                "/api/notifications/devices/register",
+                headers=self.headers,
+                json={"token": "rich_push_test_device_token_1234567890"},
+            )
+            for cat, expected_banner in (
+                ("morning", "/push-banner-morning.png"),
+                ("afternoon", "/push-banner-afternoon.png"),
+                ("productivity", "/push-banner-productivity.png"),
+                ("evening", "/push-banner-evening.png"),
+                ("material_ready", "/push-banner-material.png"),
+            ):
+                resp = self.client.post("/api/notifications/test-push", headers=self.headers, json={"category": cat})
+                self.assertEqual(resp.status_code, 201)
+                notif = resp.get_json()["notification"]
+                self.assertEqual(notif["image"], expected_banner)
+                self.assertEqual(len(notif["actions"]), 2)
+                last_msg = fake_fcm.sent_messages[-1]
+                self.assertTrue(last_msg["webpush"]["notification"]["image"].endswith(expected_banner))
+                self.assertEqual(len(last_msg["webpush"]["notification"]["actions"]), 2)
+                action_routes = json.loads(last_msg["data"]["actionRoutes"])
+                self.assertEqual(len(action_routes), 2)
+
+    def test_firebase_admin_message_encoder_serializes_image_and_actions(self):
+        from firebase_admin import messaging as real_messaging
+        from firebase_admin._messaging_encoder import MessageEncoder
+
+        captured = []
+
+        class _CapturingMessaging:
+            Message = real_messaging.Message
+            WebpushConfig = real_messaging.WebpushConfig
+            WebpushNotification = real_messaging.WebpushNotification
+            WebpushNotificationAction = real_messaging.WebpushNotificationAction
+            WebpushFCMOptions = real_messaging.WebpushFCMOptions
+            UnregisteredError = real_messaging.UnregisteredError
+            SenderIdMismatchError = real_messaging.SenderIdMismatchError
+
+            def send(self, msg):
+                captured.append(json.loads(json.dumps(msg, cls=MessageEncoder)))
+                return "projects/studygenie-ai-d11b0/messages/mock-1"
+
+        self.db.pushsubscriptions.insert_one({
+            "user": self.user_id,
+            "token": "encoder_test_token_1234567890abcdef",
+            "active": True,
+        })
+        with patch.object(push_service, "get_firebase_messaging", return_value=_CapturingMessaging()):
+            res = push_service.send_push_to_user(
+                self.user_id,
+                title="Hey Ravi! Wake up!",
+                body="Study time!",
+                route="/planner",
+                category="morning",
+                image="/push-banner-morning.png",
+                actions=[
+                    {"action": "study", "title": "Start Studying", "route": "/planner"},
+                    {"action": "plan", "title": "View Plan", "route": "/planner"},
+                ],
+                vibrate=[180, 80, 180],
+            )
+        self.assertEqual(res["status"], "sent")
+        encoded = captured[0]
+        wp_notif = encoded["webpush"]["notification"]
+        self.assertEqual(wp_notif["image"], "https://studygenie-ai-orpin.vercel.app/push-banner-morning.png")
+        self.assertEqual(
+            wp_notif["actions"],
+            [
+                {"action": "study", "title": "Start Studying"},
+                {"action": "plan", "title": "View Plan"},
+            ],
+        )
+        self.assertEqual(wp_notif["vibrate"], [180, 80, 180])
+        self.assertEqual(json.loads(encoded["data"]["actionRoutes"])["study"], "/planner")
 
 
 if __name__ == "__main__":

@@ -23,6 +23,16 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(self.clients.claim());
 });
 
+function safeParseJson(raw, fallback) {
+  if (!raw) return fallback;
+  if (typeof raw !== "string") return raw;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return fallback;
+  }
+}
+
 // Fires when a real push notification arrives while the website is closed,
 // minimized, or the user is watching YouTube / using Instagram / other apps.
 messaging.onBackgroundMessage((payload) => {
@@ -35,28 +45,54 @@ messaging.onBackgroundMessage((payload) => {
   const body = data.body || "Come back to StudyGenie AI and focus on your future!";
   const route = data.route || "/notifications";
   const tag = data.tag || `studygenie-${Date.now()}`;
+  const image = data.image || "";
+  const parsedActions = safeParseJson(data.actions, []);
+  const actions = Array.isArray(parsedActions)
+    ? parsedActions
+        .slice(0, 2)
+        .filter((a) => a && a.action && a.title)
+        .map((a) => ({ action: String(a.action), title: String(a.title) }))
+    : [];
+  const actionRoutes = safeParseJson(data.actionRoutes, {});
+  const parsedVibrate = safeParseJson(data.vibrate, [200, 100, 200, 100, 300]);
+  const vibrate = Array.isArray(parsedVibrate) && parsedVibrate.length ? parsedVibrate : [200, 100, 200, 100, 300];
 
-  return self.registration.showNotification(title, {
+  const options = {
     body,
     icon: "/icon-192x192.png",
     badge: "/favicon-96x96.png",
     tag,
     renotify: true,
     requireInteraction: false,
-    vibrate: [200, 100, 200],
+    vibrate,
     data: {
       route,
       clickUrl: data.clickUrl || route,
+      actionRoutes,
       notificationId: data.notificationId || "",
       category: data.category || "focus_reminder",
     },
-  });
+  };
+  if (image) {
+    options.image = image;
+  }
+  if (actions.length) {
+    options.actions = actions;
+  }
+
+  return self.registration.showNotification(title, options);
 });
 
-// Handles tapping the notification on Android/Desktop/iOS Home Screen PWA
+// Handles tapping the notification body or quick-action buttons on Android/Desktop/iOS PWA
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const targetRoute = event.notification?.data?.route || "/notifications";
+  const data = event.notification?.data || {};
+  const actionRoutes = safeParseJson(data.actionRoutes, {});
+  const clickedAction = event.action || "";
+  const targetRoute =
+    (clickedAction && actionRoutes && actionRoutes[clickedAction]) ||
+    data.route ||
+    "/notifications";
   const targetUrl = new URL(targetRoute, self.location.origin).href;
 
   event.waitUntil(

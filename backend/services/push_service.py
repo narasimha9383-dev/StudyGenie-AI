@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 from datetime import datetime, timedelta, timezone
@@ -184,6 +185,10 @@ def send_push_to_user(
     notification_id: str = "",
     ttl_seconds: int = 14400,
     slogan_id: str = "",
+    image: str = "",
+    actions: list[dict[str, str]] | None = None,
+    vibrate: list[int] | None = None,
+    badge_label: str = "",
 ) -> dict[str, Any]:
     """Send a real FCM Web Push notification to all active devices of a user.
 
@@ -212,6 +217,34 @@ def send_push_to_user(
     safe_tag = tag or f"studygenie-{category}-{int(utc_now().timestamp())}"
     clamped_ttl = max(300, min(86400 * 7, int(ttl_seconds or 14400)))
 
+    raw_image = str(image or "").strip()
+    if raw_image.startswith("/"):
+        full_image_url = f"{origin}{raw_image}"
+    elif raw_image.startswith(("http://", "https://")) and "localhost" not in raw_image:
+        full_image_url = raw_image
+    else:
+        full_image_url = ""
+
+    clean_actions: list[dict[str, str]] = []
+    action_routes: dict[str, str] = {}
+    for act in (actions or [])[:2]:
+        if not isinstance(act, dict):
+            continue
+        act_id = str(act.get("action") or "").strip()[:32]
+        act_title = str(act.get("title") or "").strip()[:40]
+        act_route = str(act.get("route") or clean_route).strip()
+        if not act_route.startswith("/"):
+            act_route = f"/{act_route}"
+        if act_id and act_title:
+            clean_actions.append({"action": act_id, "title": act_title, "route": act_route})
+            action_routes[act_id] = act_route
+
+    vibrate_pattern = (
+        [max(20, min(1000, int(v))) for v in vibrate[:8]]
+        if isinstance(vibrate, list) and vibrate
+        else [200, 100, 200, 100, 300]
+    )
+
     data_payload = {
         "title": str(title)[:160],
         "body": str(body)[:500],
@@ -222,7 +255,26 @@ def send_push_to_user(
         "notificationId": str(notification_id or ""),
         "sloganId": str(slogan_id or ""),
         "sentAt": utc_now().isoformat(),
+        "badgeLabel": str(badge_label or "")[:80],
     }
+    if full_image_url:
+        data_payload["image"] = full_image_url
+    if clean_actions:
+        data_payload["actions"] = json.dumps(
+            [{"action": a["action"], "title": a["title"]} for a in clean_actions]
+        )
+        data_payload["actionRoutes"] = json.dumps(action_routes)
+    data_payload["vibrate"] = json.dumps(vibrate_pattern)
+
+    webpush_action_cls = getattr(messaging, "WebpushNotificationAction", None)
+    webpush_actions = (
+        [
+            webpush_action_cls(action=a["action"], title=a["title"])
+            for a in clean_actions
+        ]
+        if (clean_actions and webpush_action_cls is not None)
+        else None
+    )
 
     sent = 0
     failed = 0
@@ -235,6 +287,21 @@ def send_push_to_user(
         if not token:
             continue
         try:
+            notif_kwargs: dict[str, Any] = {
+                "title": str(title)[:160],
+                "body": str(body)[:500],
+                "icon": f"{origin}/icon-192x192.png",
+                "badge": f"{origin}/favicon-96x96.png",
+                "tag": safe_tag,
+                "renotify": True,
+                "require_interaction": False,
+                "vibrate": vibrate_pattern,
+            }
+            if full_image_url:
+                notif_kwargs["image"] = full_image_url
+            if webpush_actions:
+                notif_kwargs["actions"] = webpush_actions
+
             msg = messaging.Message(
                 token=token,
                 data=data_payload,
@@ -243,16 +310,7 @@ def send_push_to_user(
                         "TTL": str(clamped_ttl),
                         "Urgency": "high",
                     },
-                    notification=messaging.WebpushNotification(
-                        title=str(title)[:160],
-                        body=str(body)[:500],
-                        icon=f"{origin}/icon-192x192.png",
-                        badge=f"{origin}/favicon-96x96.png",
-                        tag=safe_tag,
-                        renotify=True,
-                        require_interaction=False,
-                        vibrate=[200, 100, 200],
-                    ),
+                    notification=messaging.WebpushNotification(**notif_kwargs),
                     fcm_options=messaging.WebpushFCMOptions(link=click_url),
                 ),
             )
