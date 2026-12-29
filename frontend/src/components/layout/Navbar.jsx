@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { Bell, Menu, Search, Sparkles, UserCircle } from "lucide-react";
 import api from "../../api/axios";
 import { AuthContext } from "../../context/AuthContext";
-import { subscribeForegroundMessages, syncExistingPushToken } from "../../firebase/messaging";
+import { showLocalNotification, subscribeForegroundMessages, syncExistingPushToken } from "../../firebase/messaging";
 
 export default function Navbar({ sidebarOpen = false, onOpenSidebar = () => {} }) {
   const navigate = useNavigate();
@@ -36,8 +36,10 @@ export default function Navbar({ sidebarOpen = false, onOpenSidebar = () => {} }
       fetchUnread();
       const title = payload?.notification?.title || payload?.data?.title || "StudyGenie AI";
       const body = payload?.notification?.body || payload?.data?.body || "";
-      if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "granted" && body) {
-        new Notification(title, { body, icon: "/icon-192x192.png" });
+      const route = payload?.data?.route || "/notifications";
+      const tag = payload?.data?.tag || (payload?.data?.notificationId ? `sg-${payload.data.notificationId}` : "");
+      if (body) {
+        showLocalNotification({ title, body, route, tag });
       }
     }).then((fn) => {
       if (active) unsub = fn;

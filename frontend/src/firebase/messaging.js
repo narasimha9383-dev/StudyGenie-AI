@@ -132,6 +132,43 @@ export async function syncExistingPushToken() {
   }
 }
 
+export async function showLocalNotification({ title, body, route = "/notifications", tag = "" }) {
+  if (typeof window === "undefined" || !("Notification" in window)) return false;
+  if (Notification.permission !== "granted") return false;
+
+  const opts = {
+    body: body || "",
+    icon: "/icon-192x192.png",
+    badge: "/favicon-96x96.png",
+    tag: tag || `sg-fg-${Date.now()}`,
+    renotify: true,
+    vibrate: [200, 100, 200],
+    data: { route },
+  };
+
+  try {
+    if ("serviceWorker" in navigator) {
+      const reg =
+        (await navigator.serviceWorker.getRegistration("/firebase-messaging-sw.js")) ||
+        (await navigator.serviceWorker.ready);
+      if (reg && typeof reg.showNotification === "function") {
+        await reg.showNotification(title || "StudyGenie AI", opts);
+        return true;
+      }
+    }
+  } catch {
+    // Fall through to standard Notification constructor on desktop browsers.
+  }
+
+  try {
+    // Desktop-only fallback (Android Chrome forbids `new Notification()`).
+    new Notification(title || "StudyGenie AI", opts);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function subscribeForegroundMessages(onPayload) {
   if (!firebaseApp || typeof window === "undefined") return () => {};
   const supported = await isMessagingSupported().catch(() => false);

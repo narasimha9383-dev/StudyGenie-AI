@@ -20,6 +20,7 @@ import {
   getLocalTimezone,
   getPushSupportInfo,
   registerPushToken,
+  showLocalNotification,
 } from "../firebase/messaging";
 
 const FILTERS = [
@@ -245,7 +246,13 @@ export default function Notifications() {
         const status = notif.deliveryStatus;
         const lastErr = notif.pushStats?.lastError || "";
         if (status === "sent" || status === "partial") {
-          setNotice("Real push notification sent to your device! Check your phone/desktop notification tray.");
+          await showLocalNotification({
+            title: notif.title,
+            body: notif.message,
+            route: notif.route || "/notifications",
+            tag: `sg-${notif._id}`,
+          });
+          setNotice("Real push sent! Check your notification bar (also try closing Chrome right after tapping to verify background mode).");
         } else if (status === "no_devices") {
           setNotice("Saved in-app! Tap 'Enable Background Push' above to receive it on your phone even when closed.");
         } else if (status === "unconfigured") {
@@ -553,6 +560,11 @@ export default function Notifications() {
                       <span className="ml-auto text-[11px] text-zinc-500">{formatTimeAgo(notif.createdAt)}</span>
                     </div>
                     <p className="mt-1 text-xs leading-5 text-zinc-300">{notif.message}</p>
+                    {notif.pushStats?.lastError && (
+                      <p className="mt-1.5 rounded-lg border border-red-400/20 bg-red-500/10 px-2.5 py-1 text-[11px] text-red-200">
+                        {notif.pushStats.lastError}
+                      </p>
+                    )}
 
                     <div className="mt-3 flex flex-wrap items-center gap-2">
                       <span className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${badge.cls}`}>

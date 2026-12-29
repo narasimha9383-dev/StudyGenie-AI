@@ -162,7 +162,13 @@ def get_firebase_project_id() -> str:
         from core.auth import get_firebase_app
 
         app = get_firebase_app()
-        return str(getattr(app, "project_id", "") or "") if app is not None else ""
+        if app is None:
+            return ""
+        pid = str(getattr(app, "project_id", "") or "").strip()
+        if pid:
+            return pid
+        cred = getattr(app, "credential", None)
+        return str(getattr(cred, "project_id", "") or "").strip()
     except Exception:
         return ""
 
