@@ -339,7 +339,7 @@ def build_clean_os_payload(
     if is_test:
         return {
             "title": "StudyGenie AI",
-            "body": "Notifications are enabled on this device. Your scheduled study reminders are ready.",
+            "body": "Your study plan and saved notes are ready. Tap to open your workspace.",
             "tag": tag or "sg-test",
         }
 
