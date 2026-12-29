@@ -41,6 +41,12 @@ def delete_task(task_id: str):
     return jsonify({"success": True, **planner_service.delete_task(task_id, g.user_oid)}), 200
 
 
+@planner_bp.get("/context")
+@require_auth
+def context():
+    return jsonify({"success": True, **serialize_doc(planner_service.get_study_context(g.user_oid))}), 200
+
+
 @planner_bp.post("/generate")
 @require_auth
 def generate():

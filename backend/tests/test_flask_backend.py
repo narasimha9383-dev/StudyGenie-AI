@@ -150,6 +150,17 @@ class FakeCollection:
         self.docs.append(stored)
         return _InsertResult(stored["_id"])
 
+    def insert_many(self, docs: list[dict]):
+        ids = []
+        for doc in docs:
+            ids.append(self.insert_one(doc).inserted_id)
+
+        class _InsertManyResult:
+            def __init__(self, inserted_ids):
+                self.inserted_ids = inserted_ids
+
+        return _InsertManyResult(ids)
+
     def update_one(self, query: dict, update: dict):
         for doc in self.docs:
             if _matches(doc, query):
