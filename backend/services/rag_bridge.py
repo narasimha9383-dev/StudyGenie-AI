@@ -113,10 +113,40 @@ def _get_rag_service(provider: str | None = None):
         return svc
 
 
-def _cache_key(user_id: str, pdf_id: str | None, question: str, question_type: str | None, provider: str, history: list[dict[str, str]]) -> str:
+def _cache_key(
+    user_id: str,
+    pdf_id: str | None,
+    question: str,
+    question_type: str | None,
+    provider: str,
+    history: list[dict[str, str]],
+    pdf_ids: list[str] | None = None,
+) -> str:
     normalized = re.sub(r"\s+", " ", question.strip().lower())
-    digest = hashlib.sha256(json.dumps({"question": normalized, "history": history, "provider": provider}, sort_keys=True).encode("utf-8")).hexdigest()
+    scope = ",".join(sorted({str(p).strip() for p in (pdf_ids or []) if str(p).strip()})) if pdf_ids else str(pdf_id or "")
+    digest = hashlib.sha256(
+        json.dumps({"question": normalized, "history": history, "provider": provider, "scope": scope}, sort_keys=True).encode("utf-8")
+    ).hexdigest()
     return f"{user_id}:{pdf_id or ''}:{question_type or 'normal'}:{digest}"
+
+
+def invalidate_pdf_cache(pdf_id: str) -> int:
+    """Remove all cached RAG answers referencing ``pdf_id`` (used on PDF delete/reindex)."""
+    target = str(pdf_id or "").strip()
+    if not target:
+        return 0
+    removed = 0
+    with _CACHE_LOCK:
+        stale_keys = [
+            k for k, (_ts, val) in _ANSWER_CACHE.items()
+            if (f":{target}:" in k)
+            or (str((val or {}).get("pdfId") or "") == target)
+            or any(str(s.get("pdf_id") or "") == target for s in ((val or {}).get("sources") or []) if isinstance(s, dict))
+        ]
+        for k in stale_keys:
+            _ANSWER_CACHE.pop(k, None)
+            removed += 1
+    return removed
 
 
 def _cache_get(key: str) -> dict[str, Any] | None:
@@ -152,13 +182,15 @@ def answer_question(
     question: str,
     user_id: str,
     pdf_id: str | None = None,
+    pdf_ids: list[str] | None = None,
     question_type: str | None = None,
     llm_provider: str | None = None,
     conversation_history: list[dict[str, str]] | None = None,
 ) -> dict[str, Any]:
     safe_history = normalize_conversation_history(conversation_history)
+    clean_pdf_ids = [str(p).strip() for p in (pdf_ids or []) if p is not None and str(p).strip()] or None
     active_provider = (llm_provider or get_configured_provider()).strip().lower()
-    key = _cache_key(user_id, pdf_id, question, question_type, active_provider, safe_history)
+    key = _cache_key(user_id, pdf_id, question, question_type, active_provider, safe_history, pdf_ids=clean_pdf_ids)
     cached = _cache_get(key)
     if cached:
         return {**cached, "cacheHit": True}
@@ -168,13 +200,16 @@ def answer_question(
     except Exception as exc:
         raise APIError(f"AI provider configuration error: {exc}", 503, "AI_PROVIDER_UNAVAILABLE", expose=True) from exc
 
-    raw = rag.ask_question(
-        question.strip(),
-        user_id=str(user_id),
-        pdf_id=str(pdf_id) if pdf_id else None,
-        question_type=question_type,
-        conversation_history=safe_history,
-    )
+    ask_kwargs: dict[str, Any] = {
+        "user_id": str(user_id),
+        "pdf_id": str(pdf_id) if pdf_id else None,
+        "question_type": question_type,
+        "conversation_history": safe_history,
+    }
+    if clean_pdf_ids:
+        ask_kwargs["pdf_ids"] = clean_pdf_ids
+
+    raw = rag.ask_question(question.strip(), **ask_kwargs)
 
     if isinstance(raw, dict) and raw.get("success") is False:
         raise APIError(str(raw.get("error") or "AI service unavailable."), 503, "AI_RESPONSE_FAILED", expose=True)
@@ -201,6 +236,9 @@ def answer_question(
         "pdfId": data.get("pdfId") or pdf_id,
         "relatedConcepts": [] if (refusal or is_general) else (data.get("relatedConcepts") or []),
         "confidence": data.get("confidence"),
+        "grounding_score": data.get("grounding_score"),
+        "coverage_report": data.get("coverage_report"),
+        "citation_accuracy": data.get("citation_accuracy"),
         "is_from_pdf": False if (refusal or is_general) else bool(data.get("is_from_pdf") is True),
         "retrievalMethod": data.get("retrievalMethod") or "python-rag",
         "answer_source": data.get("answer_source"),

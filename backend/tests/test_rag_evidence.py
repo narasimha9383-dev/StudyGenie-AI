@@ -80,13 +80,32 @@ class FailingReranker:
 class RecordingLLM:
     """Captures the (prompt, system) pair passed to the LLM for assertions."""
 
-    def __init__(self, response="A synthesized, grounded explanation of the topic."):
+    def __init__(self, response=None):
         self.calls = []
         self.response = response
 
     def generate(self, prompt, system=None, **kwargs):
         self.calls.append({"prompt": prompt, "system": system, "kwargs": kwargs})
-        return self.response
+        if self.response is not None:
+            return self.response
+        # Return a genuinely grounded snippet from the supplied context when no explicit
+        # response was configured (never relies on the removed 0.85 grounding fallback bug).
+        import re as _re
+        ctx = _re.search(
+            r"(?:Study material context|Study material)\s*\n-+\n(.*?)(?:\n+(?:Subtopic coverage checklist|Recent conversation|Question)\b|\Z)",
+            prompt or "",
+            _re.DOTALL,
+        )
+        if ctx:
+            body_lines = [
+                ln.strip()
+                for ln in ctx.group(1).splitlines()
+                if ln.strip()
+                and not _re.match(r"^(?:\[|source\b|page\b|section\b|---+|\|)", ln.strip(), _re.I)
+            ]
+            if body_lines:
+                return " ".join(body_lines)[:240]
+        return "A synthesized, grounded explanation of the topic."
 
     @property
     def last_prompt(self):
@@ -111,7 +130,7 @@ class LocalClient:
         self.calls.append({"url": url, "json": json, "timeout": timeout})
         return type("Response", (), {
             "raise_for_status": lambda self: None,
-            "json": lambda self: {"choices": [{"message": {"content": "Grounded answer."}}]},
+            "json": lambda self: {"choices": [{"message": {"content": "TCP is a connection-oriented transport protocol."}}]},
         })()
 
 

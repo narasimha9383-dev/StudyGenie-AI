@@ -69,17 +69,14 @@ class EmbeddingCache:
         self.misses = 0
 
     @staticmethod
-    def create_key(text: str) -> str:
-        """
-        Create a stable cache key.
+    def create_key(text: str, model_name: Optional[str] = None) -> str:
+        """Create a stable cache key namespaced by embedding model name."""
+        active_model = str(model_name or EmbeddingConfig.MODEL_NAME).strip()
+        payload = f"{active_model}\x00{text}"
+        return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
-        We use SHA-256 instead of storing the complete text as the
-        dictionary key to keep cache keys compact.
-        """
-        return hashlib.sha256(text.encode("utf-8")).hexdigest()
-
-    def get(self, text: str) -> Optional[List[float]]:
-        key = self.create_key(text)
+    def get(self, text: str, model_name: Optional[str] = None) -> Optional[List[float]]:
+        key = self.create_key(text, model_name=model_name)
 
         with self._lock:
             value = self._items.get(key)
@@ -95,8 +92,8 @@ class EmbeddingCache:
 
             return value
 
-    def set(self, text: str, embedding: List[float]) -> None:
-        key = self.create_key(text)
+    def set(self, text: str, embedding: List[float], model_name: Optional[str] = None) -> None:
+        key = self.create_key(text, model_name=model_name)
 
         with self._lock:
             self._items[key] = embedding

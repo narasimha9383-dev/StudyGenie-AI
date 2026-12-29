@@ -467,16 +467,28 @@ def ensure_processed(record: dict[str, Any], *, local_path: Path | None = None) 
             if is_temp:
                 temp_path = pdf_file
 
-        doc = fitz.open(str(pdf_file))
-        try:
-            total_pages = len(doc)
-            for idx in range(total_pages):
-                page_text = str(doc.load_page(idx).get_text("text") or "")
-                processed_pages.append({"page": idx + 1, "text": page_text})
-        finally:
-            doc.close()
+        from ai.ingestion.pdf_processor import PDFProcessor
 
-        full_text = "\n\n".join(p["text"] for p in processed_pages).strip()
+        processor = PDFProcessor()
+        ext_result = processor.process_pdf(str(pdf_file))
+        if ext_result.get("success"):
+            doc_info = ext_result["document"]
+            total_pages = int(doc_info["document_info"]["total_pages"] or 0)
+            processed_pages = [
+                {"page": p["page"], "text": p["text"], "tables": p.get("tables") or [], "has_tables": bool(p.get("has_tables"))}
+                for p in doc_info["pages"]
+            ]
+            full_text = str(doc_info["full_text"] or "").strip()
+        else:
+            # Fallback to page count inspection for OCR retry on scanned/image-only PDFs.
+            doc = fitz.open(str(pdf_file))
+            try:
+                total_pages = len(doc)
+                processed_pages = [{"page": idx + 1, "text": ""} for idx in range(total_pages)]
+            finally:
+                doc.close()
+            full_text = ""
+
         if should_use_ocr(full_text, total_pages):
             ocr_result = extract_text_with_ocr(pdf_file, total_pages)
             ocr_status = ocr_result["status"]
@@ -908,6 +920,13 @@ def delete_pdf(pdf_id: str, user_oid) -> dict[str, str]:
         _get_retrieval_service().delete_by_pdf(str(pdf_oid), user_id=str(user_oid))
     except Exception as exc:
         logger.warning("Chroma vector cleanup skipped for %s: %s", pdf_oid, exc)
+
+    # Invalidate cached RAG answers referencing this PDF.
+    try:
+        from services.rag_bridge import invalidate_pdf_cache
+        invalidate_pdf_cache(str(pdf_oid))
+    except Exception:
+        pass
 
     db.notes.delete_many({"pdf": pdf_oid, "user": user_oid})
     db.quizzes.delete_many({"pdf": pdf_oid, "user": user_oid})

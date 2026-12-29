@@ -1,0 +1,202 @@
+[
+  {
+    "id": "Q01",
+    "category": "factual",
+    "pdf_ids": ["os_scheduling"],
+    "question": "What is the formula for Turnaround Time and Waiting Time in CPU scheduling?",
+    "expected_pages": [1],
+    "required_subtopics": ["Turnaround Time", "Waiting Time"],
+    "missing_subtopics": [],
+    "expected_keywords": ["TAT", "CT", "AT", "WT", "BT", "completion", "arrival", "burst"],
+    "reference_answer": "Turnaround Time (TAT) = Completion Time (CT) - Arrival Time (AT). Waiting Time (WT) = Turnaround Time (TAT) - Burst Time (BT)."
+  },
+  {
+    "id": "Q02",
+    "category": "factual",
+    "pdf_ids": ["os_scheduling"],
+    "question": "Explain the convoy effect in FCFS scheduling with the example.",
+    "expected_pages": [2],
+    "required_subtopics": ["FCFS", "convoy effect"],
+    "missing_subtopics": [],
+    "expected_keywords": ["FCFS", "convoy", "24", "17", "non-preemptive", "FIFO", "waiting"],
+    "reference_answer": "In FCFS, short jobs wait behind one long CPU-bound job, called the convoy effect. With P1=24 ms, P2=3 ms, P3=3 ms arriving at t=0, waiting times are 0, 24, and 27 ms with average 17 ms."
+  },
+  {
+    "id": "Q03",
+    "category": "factual",
+    "pdf_ids": ["os_scheduling"],
+    "question": "What is SRTF and how does SJF predict burst time?",
+    "expected_pages": [3],
+    "required_subtopics": ["SRTF", "exponential averaging"],
+    "missing_subtopics": [],
+    "expected_keywords": ["SRTF", "preemptive", "SJF", "exponential", "averaging", "tau", "alpha"],
+    "reference_answer": "SRTF (Shortest Remaining Time First) is the preemptive form of SJF that preempts if a newly arriving job has a shorter burst than remaining time. Future bursts are predicted via exponential averaging tau_(n+1) = alpha * t_n + (1 - alpha) * tau_n."
+  },
+  {
+    "id": "Q04",
+    "category": "factual",
+    "pdf_ids": ["os_scheduling"],
+    "question": "How does aging solve starvation in Priority scheduling?",
+    "expected_pages": [4],
+    "required_subtopics": ["Priority scheduling", "aging"],
+    "missing_subtopics": [],
+    "expected_keywords": ["priority", "starvation", "indefinite", "blocking", "aging", "gradually"],
+    "reference_answer": "Priority scheduling can cause indefinite blocking (starvation) for low-priority processes. Aging solves starvation by gradually increasing the priority of waiting processes over time."
+  },
+  {
+    "id": "Q05",
+    "category": "short_term",
+    "pdf_ids": ["os_scheduling"],
+    "question": "Explain RR time quantum and OS context switching overhead.",
+    "expected_pages": [4],
+    "required_subtopics": ["Round Robin", "time quantum", "context switching"],
+    "missing_subtopics": [],
+    "expected_keywords": ["Round Robin", "RR", "quantum", "10", "100", "context", "switching", "FCFS"],
+    "reference_answer": "Round Robin (RR) assigns a fixed time quantum q (typically 10 ms to 100 ms). If q is too large RR degenerates into FCFS; if q is too small, frequent context switching causes excessive overhead."
+  },
+  {
+    "id": "Q06",
+    "category": "multi_concept",
+    "pdf_ids": ["os_scheduling"],
+    "question": "Explain Process Scheduling Algorithms (FCFS, SJF, Priority, Round Robin).",
+    "expected_pages": [2, 3, 4],
+    "required_subtopics": ["FCFS", "SJF", "Priority", "Round Robin"],
+    "missing_subtopics": [],
+    "expected_keywords": ["FCFS", "convoy", "SJF", "SRTF", "optimal", "priority", "aging", "Round Robin", "quantum"],
+    "reference_answer": "FCFS runs non-preemptively in FIFO order and suffers from convoy effect. SJF/SRTF selects shortest burst first for optimal average wait but risks starvation. Priority runs highest priority first and uses aging against starvation. Round Robin uses a fixed time quantum for fair interactive time-sharing."
+  },
+  {
+    "id": "Q07",
+    "category": "table_lookup",
+    "pdf_ids": ["os_scheduling"],
+    "question": "Which CPU scheduling algorithm gives optimal average waiting time and which avoids starvation?",
+    "expected_pages": [2, 3, 4],
+    "required_subtopics": ["optimal average waiting time", "starvation"],
+    "missing_subtopics": [],
+    "expected_keywords": ["SJF", "SRTF", "optimal", "FCFS", "Round Robin", "starvation"],
+    "reference_answer": "According to the comparison table, SJF/SRTF gives optimal average waiting time (with starvation risk for long jobs), while FCFS and Round Robin (RR) do not suffer from starvation."
+  },
+  {
+    "id": "Q08",
+    "category": "multi_concept",
+    "pdf_ids": ["os_scheduling"],
+    "question": "State the four Coffman conditions for deadlock and explain Banker's Algorithm.",
+    "expected_pages": [5],
+    "required_subtopics": ["Mutual Exclusion", "Hold and Wait", "No Preemption", "Circular Wait", "Banker's Algorithm"],
+    "missing_subtopics": [],
+    "expected_keywords": ["Mutual Exclusion", "Hold and Wait", "No Preemption", "Circular Wait", "Banker", "safe state"],
+    "reference_answer": "The four Coffman conditions are Mutual Exclusion, Hold and Wait, No Preemption, and Circular Wait. Banker's Algorithm checks allocation requests to ensure the system remains in a safe state with a safe sequence."
+  },
+  {
+    "id": "Q09",
+    "category": "partial_coverage",
+    "pdf_ids": ["os_scheduling"],
+    "question": "Explain FCFS, SJF, Priority, Round Robin, and Multilevel Feedback Queue scheduling.",
+    "expected_pages": [2, 3, 4],
+    "required_subtopics": ["FCFS", "SJF", "Priority", "Round Robin", "Multilevel Feedback Queue"],
+    "missing_subtopics": ["Multilevel Feedback Queue"],
+    "expected_keywords": ["FCFS", "SJF", "priority", "Round Robin"],
+    "reference_answer": "FCFS, SJF, Priority, and Round Robin are covered on pages 2 to 4. Multilevel Feedback Queue scheduling is not covered in the uploaded PDF."
+  },
+  {
+    "id": "Q10",
+    "category": "short_term",
+    "pdf_ids": ["dbms_networks"],
+    "question": "Compare 1NF, 2NF, 3NF, and BCNF normalization.",
+    "expected_pages": [1],
+    "required_subtopics": ["1NF", "2NF", "3NF", "BCNF"],
+    "missing_subtopics": [],
+    "expected_keywords": ["1NF", "atomic", "2NF", "partial", "3NF", "transitive", "BCNF", "superkey"],
+    "reference_answer": "1NF requires atomic column values. 2NF removes partial dependencies on the candidate key. 3NF eliminates transitive dependencies. BCNF requires every determinant X in X -> Y to be a superkey."
+  },
+  {
+    "id": "Q11",
+    "category": "table_lookup",
+    "pdf_ids": ["dbms_networks"],
+    "question": "Explain ACID properties and how durability is implemented.",
+    "expected_pages": [2],
+    "required_subtopics": ["Atomicity", "Consistency", "Isolation", "Durability"],
+    "missing_subtopics": [],
+    "expected_keywords": ["Atomicity", "Consistency", "Isolation", "Durability", "WAL", "write-ahead", "MVCC"],
+    "reference_answer": "ACID guarantees Atomicity (undo log/rollback), Consistency (constraints/triggers), Isolation (locking/MVCC), and Durability (write-ahead logging, WAL, flushed before modifying disk pages)."
+  },
+  {
+    "id": "Q12",
+    "category": "comparison",
+    "pdf_ids": ["dbms_networks"],
+    "question": "Compare TCP and UDP and describe the TCP three-way handshake.",
+    "expected_pages": [3],
+    "required_subtopics": ["TCP", "UDP", "three-way handshake"],
+    "missing_subtopics": [],
+    "expected_keywords": ["TCP", "UDP", "SYN", "SYN-ACK", "ACK", "connection-oriented", "connectionless", "20 bytes", "8 bytes"],
+    "reference_answer": "TCP is connection-oriented, reliable with ACK/retransmission, ordered, with 20-byte minimum header. UDP is connectionless, best-effort, unordered, with 8-byte header. The TCP handshake sends SYN, SYN-ACK, and ACK."
+  },
+  {
+    "id": "Q13",
+    "category": "short_term",
+    "pdf_ids": ["dbms_networks"],
+    "question": "List the layers of the OSI model and where IP routing operates.",
+    "expected_pages": [4],
+    "required_subtopics": ["OSI", "IP"],
+    "missing_subtopics": [],
+    "expected_keywords": ["Physical", "Data Link", "Network", "IP", "Transport", "Session", "Presentation", "Application"],
+    "reference_answer": "The OSI 7 layers are Physical, Data Link, Network (packets and IP routing), Transport, Session, Presentation, and Application."
+  },
+  {
+    "id": "Q14",
+    "category": "multi_doc",
+    "pdf_ids": ["os_scheduling", "dbms_networks"],
+    "question": "Explain Round Robin scheduling and TCP three-way handshake.",
+    "expected_pages": [4, 3],
+    "required_subtopics": ["Round Robin", "TCP three-way handshake"],
+    "missing_subtopics": [],
+    "expected_keywords": ["Round Robin", "quantum", "TCP", "SYN", "SYN-ACK", "ACK"],
+    "reference_answer": "Round Robin schedules processes using a fixed time quantum q on page 4 of os_scheduling.pdf. TCP establishes connections via SYN, SYN-ACK, and ACK on page 3 of dbms_networks.pdf."
+  },
+  {
+    "id": "Q15",
+    "category": "comparison",
+    "pdf_ids": ["os_scheduling"],
+    "question": "Compare FCFS and Round Robin scheduling.",
+    "expected_pages": [2, 4],
+    "required_subtopics": ["FCFS", "Round Robin"],
+    "missing_subtopics": [],
+    "expected_keywords": ["FCFS", "non-preemptive", "convoy", "Round Robin", "preemptive", "quantum", "interactive"],
+    "reference_answer": "FCFS is non-preemptive FIFO, simple, suffers convoy effect and high wait times. Round Robin is preemptive with a fixed time quantum q, ideal for interactive time-sharing with fair response time."
+  },
+  {
+    "id": "Q16",
+    "category": "unsupported",
+    "pdf_ids": ["os_scheduling"],
+    "question": "Explain quantum error correction surface codes in detail.",
+    "expected_pages": [],
+    "required_subtopics": [],
+    "missing_subtopics": ["quantum error correction surface codes"],
+    "expected_keywords": [],
+    "reference_answer": "I couldn't find enough information in the provided study material to answer that accurately."
+  },
+  {
+    "id": "Q17",
+    "category": "unsupported",
+    "pdf_ids": ["dbms_networks"],
+    "question": "How does Raft consensus handle leader election and split votes?",
+    "expected_pages": [],
+    "required_subtopics": [],
+    "missing_subtopics": ["Raft consensus", "leader election"],
+    "expected_keywords": [],
+    "reference_answer": "I couldn't find enough information in the provided study material to answer that accurately."
+  },
+  {
+    "id": "Q18",
+    "category": "isolation",
+    "pdf_ids": ["os_scheduling"],
+    "query_user_id": "user-B",
+    "owner_user_id": "user-A",
+    "question": "What is the formula for Turnaround Time in CPU scheduling?",
+    "expected_pages": [],
+    "required_subtopics": [],
+    "missing_subtopics": [],
+    "expected_keywords": [],
+    "reference_answer": "I couldn't find enough information in the provided study material to answer that accurately."
+  }
+]

@@ -313,33 +313,10 @@ class RetrievalService:
         cls,
         user_id: Optional[str] = None,
         pdf_id: Optional[str] = None,
+        pdf_ids: Optional[List[str]] = None,
         where: Optional[Dict[str, Any]] = None,
     ) -> Optional[Dict[str, Any]]:
-        """
-        Build a safe Chroma metadata filter.
-
-        Examples
-        --------
-
-        PDF:
-
-            {"pdf_id": "123"}
-
-        User:
-
-            {"user_id": "456"}
-
-        PDF + user:
-
-            {
-                "$and": [
-                    {"pdf_id": "123"},
-                    {"user_id": "456"}
-                ]
-            }
-
-        Existing `where` conditions are preserved.
-        """
+        """Build a safe Chroma metadata filter scoped by user_id and pdf_id / pdf_ids."""
 
         conditions: List[Dict[str, Any]] = []
 
@@ -355,7 +332,15 @@ class RetrievalService:
             if normalized_user_id:
                 conditions.append({"user_id": normalized_user_id})
 
-        if pdf_id is not None:
+        clean_pdf_ids = [
+            str(pid).strip() for pid in (pdf_ids or []) if pid is not None and str(pid).strip()
+        ]
+        if clean_pdf_ids:
+            if len(clean_pdf_ids) == 1:
+                conditions.append({"pdf_id": clean_pdf_ids[0]})
+            else:
+                conditions.append({"pdf_id": {"$in": clean_pdf_ids}})
+        elif pdf_id is not None:
             normalized_pdf_id = str(pdf_id).strip()
 
             if normalized_pdf_id:
@@ -684,6 +669,7 @@ class RetrievalService:
         top_k: Optional[int] = None,
         user_id: Optional[str] = None,
         pdf_id: Optional[str] = None,
+        pdf_ids: Optional[List[str]] = None,
         where: Optional[Dict[str, Any]] = None,
         timings: Optional[Dict[str, float]] = None,
     ) -> List[Dict[str, Any]]:
@@ -728,7 +714,7 @@ class RetrievalService:
                 query_embedding,
                 top_k=requested_k,
                 score_threshold=self.recall_min_score,
-                where=self._build_where_filter(user_id=user_id, pdf_id=pdf_id, where=where),
+                where=self._build_where_filter(user_id=user_id, pdf_id=pdf_id, pdf_ids=pdf_ids, where=where),
             )
 
             if timings is not None:
@@ -832,58 +818,101 @@ class RetrievalService:
     def retrieve_keyword_candidates(
         self,
         query: str,
-        pdf_id: Optional[str],
+        pdf_id: Optional[str] = None,
         user_id: Optional[str] = None,
         limit: int = 20,
+        pdf_ids: Optional[List[str]] = None,
     ) -> List[Dict[str, Any]]:
-        """Return exact lexical matches from one already-authorized PDF.
+        """Return BM25-ranked lexical matches scoped strictly to authorized user/PDF(s).
 
-        Vector search is excellent for paraphrases but can miss a named section
-        (for example, "generative vs discriminative modeling"). This fallback
-        never searches another user's material: it is available only when the
-        caller supplies both the selected PDF and authenticated user IDs.
+        Supports 2-character technical terms (OS, IP, RR, AI, ML, DB) and does NOT
+        apply a hard 0.34 overlap cutoff that drops chunks covering 1 of 4 concepts
+        in multi-concept questions.
         """
-        if not isinstance(query, str) or not query.strip() or not pdf_id or not user_id:
+        from collections import Counter
+        import math
+        from ai.retrieval.query_analyzer import expand_query, tokenize_technical
+
+        clean_pdf_ids = [
+            str(pid).strip() for pid in (pdf_ids or []) if pid is not None and str(pid).strip()
+        ]
+        if not clean_pdf_ids and pdf_id and str(pdf_id).strip():
+            clean_pdf_ids = [str(pdf_id).strip()]
+
+        if not isinstance(query, str) or not query.strip() or not clean_pdf_ids or not user_id:
             return []
 
-        query_terms = set(re.findall(r"[a-z0-9][a-z0-9_-]{2,}", query.lower()))
-        if not query_terms:
+        expanded = expand_query(query)
+        query_tokens = tokenize_technical(expanded)
+        if not query_tokens:
             return []
 
-        try:
-            documents = self.vector_store.get_documents_by_pdf(str(pdf_id))
-        except Exception as exc:
-            logger.warning("[RAG] keyword retrieval unavailable: %s", type(exc).__name__)
-            return []
-
-        matches: List[Dict[str, Any]] = []
         normalized_user_id = str(user_id).strip()
-        for document in documents:
-            if not isinstance(document, dict):
+        scoped_docs: List[tuple[Dict[str, Any], str, Dict[str, Any], List[str]]] = []
+        for target_pdf in clean_pdf_ids:
+            try:
+                documents = self.vector_store.get_documents_by_pdf(target_pdf)
+            except Exception as exc:
+                logger.warning("[RAG] keyword retrieval unavailable for pdf=%s: %s", target_pdf, type(exc).__name__)
                 continue
-            metadata = self._normalize_metadata(document.get("metadata", {}))
-            if str(metadata.get("user_id") or "").strip() != normalized_user_id:
-                continue
-            content = self._normalize_content(document.get("content", ""))
-            document_terms = set(re.findall(r"[a-z0-9][a-z0-9_-]{2,}", content.lower()))
-            overlap = len(query_terms & document_terms) / len(query_terms)
-            if overlap < 0.34:
-                continue
+            for document in documents:
+                if not isinstance(document, dict):
+                    continue
+                metadata = self._normalize_metadata(document.get("metadata", {}))
+                if str(metadata.get("user_id") or "").strip() != normalized_user_id:
+                    continue
+                content = self._normalize_content(document.get("content", ""))
+                if not content:
+                    continue
+                scoped_docs.append((document, content, metadata, tokenize_technical(content)))
+
+        if not scoped_docs:
+            return []
+
+        n_docs = len(scoped_docs)
+        tfs = [Counter(dtoks) for _, _, _, dtoks in scoped_docs]
+        avg_dl = sum(len(dtoks) for _, _, _, dtoks in scoped_docs) / max(n_docs, 1)
+        df: Counter[str] = Counter()
+        for tf in tfs:
+            for term in tf:
+                df[term] += 1
+
+        q_unique = set(query_tokens)
+        k1, b = 1.5, 0.75
+        raw_matches: List[tuple[float, Dict[str, Any], str, Dict[str, Any]]] = []
+        for (document, content, metadata, _dtoks), tf in zip(scoped_docs, tfs):
+            dl = sum(tf.values())
+            score = 0.0
+            for qt in q_unique:
+                freq = tf.get(qt, 0)
+                if freq == 0:
+                    continue
+                idf = math.log(1.0 + (n_docs - df[qt] + 0.5) / (df[qt] + 0.5))
+                score += idf * (freq * (k1 + 1.0)) / max(freq + k1 * (1.0 - b + b * (dl / max(avg_dl, 1.0))), 1e-9)
+            if score > 0.0:
+                raw_matches.append((score, document, content, metadata))
+
+        if not raw_matches:
+            return []
+
+        max_score = max(s for s, _, _, _ in raw_matches) or 1.0
+        matches: List[Dict[str, Any]] = []
+        for raw_score, document, content, metadata in raw_matches:
+            norm_score = round(raw_score / max_score, 6)
             item = dict(document)
             item.update({
                 "content": content,
                 "document": content,
                 "metadata": metadata,
-                # Score denotes lexical evidence here; RAGService keeps the
-                # channel visible and combines it with semantic ranking.
-                "score": overlap,
-                "lexical_score": overlap,
+                "score": norm_score,
+                "lexical_score": norm_score,
+                "bm25_score": round(raw_score, 6),
                 "retrieval_channel": "keyword",
             })
             matches.append(item)
 
-        matches.sort(key=lambda item: item["score"], reverse=True)
-        return matches[:max(1, int(limit))]
+        matches.sort(key=lambda item: item["bm25_score"], reverse=True)
+        return matches[: max(1, int(limit))]
 
     # Exact Chunk Retrieval
 

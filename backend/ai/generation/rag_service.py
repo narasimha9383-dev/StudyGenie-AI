@@ -168,10 +168,11 @@ class RAGService:
             == "true"
         )
 
-        # Pretrained general-knowledge fallback for non-PDF-referential queries
-        # when retrieved PDF evidence is insufficient ("none").
+        # Pretrained general-knowledge fallback is OFF by default so missing PDF
+        # information is never silently filled with external knowledge. Explicit
+        # env opt-in (RAG_GENERAL_KNOWLEDGE_FALLBACK=true) remains supported.
         self.allow_general_fallback = (
-            str(os.getenv("RAG_GENERAL_KNOWLEDGE_FALLBACK", "true"))
+            str(os.getenv("RAG_GENERAL_KNOWLEDGE_FALLBACK", "false"))
             .strip()
             .lower()
             in {"1", "true", "yes", "on"}
@@ -442,7 +443,14 @@ class RAGService:
                         exp_value = math.exp(value)
                         value = exp_value / (1.0 + exp_value)
             else:
-                value = float(chunk.get("semantic_score", chunk.get("score", 0.0)) or 0.0)
+                sem = float(chunk.get("semantic_score", chunk.get("score", 0.0)) or 0.0)
+                channels = set(chunk.get("retrieval_channels") or [])
+                if chunk.get("retrieval_channel"):
+                    channels.add(str(chunk.get("retrieval_channel")))
+                if sem <= 0.0 and "keyword" in channels:
+                    value = float(chunk.get("lexical_score", chunk.get("hybrid_score", chunk.get("score", 0.0))) or 0.0)
+                else:
+                    value = sem
         except (TypeError, ValueError, OverflowError):
             value = 0.0
         return max(0.0, min(value, 1.0))
@@ -644,29 +652,18 @@ class RAGService:
         pdf_id: str | None = None,
         neighbors: int = 1,
     ) -> List[Dict]:
-        """Pull up to ``neighbors`` document-order neighbours on each side of every
-        matched chunk (§7 context expansion), walking the previous/next chunk_id
-        links hop by hop. ``neighbors=1`` reproduces the original ±1 behaviour;
-        larger values widen the window (RAG_CONTEXT_NEIGHBORS). It never fabricates
-        a neighbour — only ids ingestion actually linked are fetched — and returns
-        the chunks gathered so far if expansion is unavailable or fails.
-        """
+        """Pull up to ``neighbors`` document-order neighbours per chunk, safely grouped by pdf_id."""
 
         if not evidence or neighbors <= 0:
             return evidence
 
         fetch = getattr(self.retrieval_service, "fetch_by_chunk_ids", None)
-
-        resolved_pdf_id = (pdf_id or self._get_metadata(evidence[0]).get("pdf_id"))
-
-        if (not callable(fetch) or not resolved_pdf_id):
+        if not callable(fetch):
             return evidence
 
         have = set()
-
         for chunk in evidence:
             cid = (self._get_metadata(chunk).get("chunk_id") or chunk.get("id"))
-
             if cid:
                 have.add(str(cid))
 
@@ -674,49 +671,41 @@ class RAGService:
         frontier = list(evidence)
 
         for _hop in range(neighbors):
-            wanted: List[str] = []
-
+            wanted_by_pdf: Dict[str, List[str]] = {}
             for chunk in frontier:
                 meta = self._get_metadata(chunk)
-
+                chunk_pdf = str(meta.get("pdf_id") or meta.get("pdfId") or pdf_id or "").strip()
+                if not chunk_pdf:
+                    continue
                 for key in ("previous_chunk_id", "next_chunk_id"):
                     neighbour_id = str(meta.get(key) or "").strip()
+                    if neighbour_id and neighbour_id not in have:
+                        bucket = wanted_by_pdf.setdefault(chunk_pdf, [])
+                        if neighbour_id not in bucket:
+                            bucket.append(neighbour_id)
 
-                    if (neighbour_id and neighbour_id not in have and neighbour_id not in wanted):
-                        wanted.append(neighbour_id)
-
-            if not wanted:
-                break
-
-            try:
-                neighbours = (
-                    self._normalize_fetched_chunks(fetch(resolved_pdf_id, wanted, user_id=user_id))
-                )
-
-            except Exception:
-                logger.warning("[RAG] context expansion failed " "-> using chunks gathered so far")
-
+            if not wanted_by_pdf:
                 break
 
             new_frontier: List[Dict] = []
+            for target_pdf, wanted_ids in wanted_by_pdf.items():
+                try:
+                    neighbours = self._normalize_fetched_chunks(fetch(target_pdf, wanted_ids, user_id=user_id))
+                except Exception:
+                    logger.warning("[RAG] context expansion failed for pdf=%s -> skipping", target_pdf)
+                    continue
 
-            for neighbour in neighbours:
-                cid = (self._get_metadata(neighbour).get("chunk_id") or neighbour.get("id"))
-
-                if (cid and str(cid) not in have):
-                    have.add(str(cid))
-
-                    neighbour.setdefault("semantic_score", 0.0)
-
-                    neighbour["is_context_expansion"] = True
-
-                    expanded.append(neighbour)
-
-                    new_frontier.append(neighbour)
+                for neighbour in neighbours:
+                    cid = (self._get_metadata(neighbour).get("chunk_id") or neighbour.get("id"))
+                    if cid and str(cid) not in have:
+                        have.add(str(cid))
+                        neighbour.setdefault("semantic_score", 0.0)
+                        neighbour["is_context_expansion"] = True
+                        expanded.append(neighbour)
+                        new_frontier.append(neighbour)
 
             if not new_frontier:
                 break
-
             frontier = new_frontier
 
         return expanded
@@ -887,39 +876,64 @@ class RAGService:
         ]
         return any(re.search(pat, text) for pat in refusal_patterns)
 
+    @staticmethod
+    def _verify_inline_citations(answer: str, verified_sources: List[Dict]) -> float:
+        """Measure fraction of inline [Page X] citations backed by verified source pages."""
+        cited = [int(p) for p in re.findall(r"\[(?:Source:[^,\]]+,\s*)?Page\s*(\d+)\]", answer or "", flags=re.I)]
+        if not cited:
+            return 1.0 if verified_sources else 0.0
+        allowed = {
+            int(s["page_number"])
+            for s in (verified_sources or [])
+            if str(s.get("page_number") or "").isdigit()
+        }
+        if not allowed:
+            return 0.0
+        return round(sum(1 for p in cited if p in allowed) / len(cited), 4)
+
     def _verify_supporting_sources(
         self,
         answer: str,
         candidate_chunks: List[Dict],
         requested_pdf_id: str | None = None,
         question: str = "",
+        requested_pdf_ids: List[str] | None = None,
     ) -> tuple[List[Dict], float]:
-        """Verify that citations belong to authentic evidence supporting the answer claims.
-        Strictly distinguishes RETRIEVED PAGE from VERIFIED EVIDENCE PAGE.
-        """
+        """Strictly verify cited sources and claim-level grounding against retrieved chunks."""
+        from ai.retrieval.query_analyzer import tokenize_technical
+
         if self._is_insufficient_information_answer(answer):
             return [], 0.0
 
-        raw_answer = re.sub(r"```.*?```", " ", answer, flags=re.DOTALL)
-        raw_answer = re.sub(r"[#*`_>-]", " ", raw_answer)
-        answer_terms = set(
-            term
-            for term in re.findall(r"[a-z0-9]{3,}", raw_answer.lower())
-            if term not in self._STOP_WORDS and not term.isdigit()
-        )
+        allowed_pdf_set = {str(p).strip() for p in (requested_pdf_ids or []) if str(p).strip()}
+        if not allowed_pdf_set and requested_pdf_id:
+            allowed_pdf_set = {str(requested_pdf_id).strip()}
 
-        query_terms = set(
-            term
-            for term in re.findall(r"[a-z0-9]{3,}", question.lower())
-            if term not in self._STOP_WORDS and not term.isdigit()
-        )
+        raw_answer = re.sub(r"```.*?```", " ", answer, flags=re.DOTALL)
+        raw_answer = re.sub(r"\[(?:Source:[^\]]+|Page\s*\d+[^\]]*)\]", " ", raw_answer, flags=re.I)
+        raw_answer = re.sub(r"[#*`_>-]", " ", raw_answer)
+        def _norm_terms(raw_txt: str, *, drop_stop: bool = False) -> set[str]:
+            base = set(tokenize_technical(raw_txt))
+            expanded: set[str] = set()
+            for t in base:
+                if drop_stop and (t in self._STOP_WORDS or t.isdigit()):
+                    continue
+                expanded.add(t)
+                if len(t) > 4:
+                    expanded.add(re.sub(r"(?:ing|es|ed|s)$", "", t))
+                if "-" in t:
+                    for part in t.split("-"):
+                        if len(part) >= 2 and (not drop_stop or part not in self._STOP_WORDS):
+                            expanded.add(part)
+            return expanded
+
+        answer_terms = _norm_terms(raw_answer, drop_stop=True)
+        query_terms = _norm_terms(question, drop_stop=True)
 
         valid_chunks: List[Dict] = []
         verified_sources: List[Dict] = []
         seen_keys = set()
         debug_candidates = []
-
-        supported_term_count = 0
 
         for index, chunk in enumerate(candidate_chunks or []):
             if not isinstance(chunk, dict):
@@ -940,15 +954,15 @@ class RAGService:
                 or chunk.get("id")
             )
 
-            # Security & Isolation: must belong to the requested PDF if specified
-            if requested_pdf_id and chunk_pdf_id and str(chunk_pdf_id) != str(requested_pdf_id):
+            # Security & Isolation: must belong to the authorized requested PDF(s)
+            if allowed_pdf_set and chunk_pdf_id and str(chunk_pdf_id).strip() not in allowed_pdf_set:
                 continue
 
             chunk_text = self._chunk_text(chunk).lower()
             if not chunk_text:
                 continue
 
-            chunk_terms = set(re.findall(r"[a-z0-9]{3,}", chunk_text))
+            chunk_terms = _norm_terms(chunk_text, drop_stop=False)
             answer_overlap = answer_terms.intersection(chunk_terms)
             query_overlap = query_terms.intersection(chunk_terms)
 
@@ -958,21 +972,22 @@ class RAGService:
             else:
                 rerank_score = sim_score
 
-            # Check if this chunk is authentic supporting evidence:
-            # 1. Answer directly contains terms from this chunk
-            # 2. OR Chunk directly answers the query (query overlap and high score)
+            # Require meaningful evidence overlap (avoid single-word coincidences):
+            min_ans_hits = 1 if len(answer_terms) <= 4 else 2
+            ans_ratio = len(answer_overlap) / max(len(answer_terms), 1)
             is_valid = False
-            if answer_overlap:
+            if len(answer_overlap) >= min_ans_hits or (answer_overlap and ans_ratio >= 0.35):
                 is_valid = True
-                supported_term_count += len(answer_overlap)
-            elif query_overlap and (sim_score >= self.partial_relevance_threshold or rerank_score >= 0.50):
+            elif len(query_overlap) >= min(2, max(1, len(query_terms))) and (
+                sim_score >= self.partial_relevance_threshold or rerank_score >= 0.50
+            ):
                 is_valid = True
 
             debug_candidates.append({
                 "index": index + 1,
                 "chunk_id": chunk_id or f"chunk_{index+1}",
                 "page": page_number if page_number is not None else "?",
-                "section": metadata.get("section") or metadata.get("chapter") or "N/A",
+                "section": metadata.get("section_title") or metadata.get("section") or metadata.get("chapter") or "N/A",
                 "similarity": sim_score,
                 "rerank": rerank_score,
                 "decision": "VALID" if is_valid else "INVALID",
@@ -986,27 +1001,41 @@ class RAGService:
                 )
                 if dedup_key not in seen_keys:
                     seen_keys.add(dedup_key)
-                    rec = self._source_record(chunk, requested_pdf_id)
+                    rec = self._source_record(chunk, str(chunk_pdf_id) if chunk_pdf_id else requested_pdf_id)
                     verified_sources.append(rec)
 
-        # Claim-based grounding score: supported_claims / total_claims per prompt specification
-        claims = [c.strip() for c in re.split(r"[.!?\n]+", raw_answer) if len(c.strip()) > 5]
+        # Claim-based grounding score: genuine ratio with NO hardcoded 0.85 fallback.
+        # Protect numbered-list markers ("1.", "2.") and decimals ("3.14") from splitting claims mid-sentence.
+        protected_answer = re.sub(r"(?<!\d)(\d{1,2})\.(?=\s)", r"\1__DOT__", raw_answer)
+        claims = [
+            c.replace("__DOT__", ".").strip()
+            for c in re.split(r"(?<=[.!?])\s+|\n+", protected_answer)
+            if len(c.strip()) > 5
+        ]
         if claims and valid_chunks:
             all_valid_text = " ".join([self._chunk_text(c).lower() for c in valid_chunks]) + " " + (question or "").lower()
-            all_valid_terms = set(re.findall(r"[a-z0-9]{3,}", all_valid_text))
+            all_valid_terms = _norm_terms(all_valid_text, drop_stop=False)
             supported_claims = 0
             for claim in claims:
-                claim_terms = set(re.findall(r"[a-z0-9]{3,}", claim.lower())) - self._STOP_WORDS
-                if not claim_terms or claim_terms.intersection(all_valid_terms):
+                claim_low = claim.lower()
+                if any(
+                    phrase in claim_low
+                    for phrase in ("not covered in the uploaded material", "not found in the uploaded material", "does not contain enough detail")
+                ):
                     supported_claims += 1
-            if supported_claims > 0:
-                grounding_score = round(supported_claims / len(claims), 4)
-            else:
-                grounding_score = 0.85
+                    continue
+                claim_terms = _norm_terms(claim_low, drop_stop=True)
+                if not claim_terms:
+                    supported_claims += 1
+                    continue
+                overlap_count = len(claim_terms.intersection(all_valid_terms))
+                min_claim_hits = 1 if len(claim_terms) <= 2 else 2
+                if overlap_count >= min_claim_hits or (overlap_count / len(claim_terms)) >= 0.45:
+                    supported_claims += 1
+            grounding_score = round(supported_claims / len(claims), 4)
         else:
-            grounding_score = 1.0 if valid_chunks else 0.0
+            grounding_score = 1.0 if valid_chunks and not claims else 0.0
 
-        # Development/Debug Mode Logging: [RAG] Candidate 1, 2, ...
         rag_debug_lines = [f"[RAG]\nQuery: {question or 'N/A'}"]
         for cand in debug_candidates:
             cand_str = (
@@ -1421,14 +1450,14 @@ class RAGService:
             return default
 
         if is_ten_mark:
-            retrieval = _envint(("RAG_TEN_MARK_RETRIEVAL_TOP_K", "RAG_RETRIEVAL_TOP_K"), base_top_k)
-            hybrid = _envint(("RAG_TEN_MARK_HYBRID_TOP_K", "RAG_HYBRID_TOP_K"), retrieval)
+            retrieval = _envint(("RAG_TEN_MARK_RETRIEVAL_TOP_K", "RAG_RETRIEVAL_TOP_K"), max(base_top_k * 3, 24))
+            hybrid = _envint(("RAG_TEN_MARK_HYBRID_TOP_K", "RAG_HYBRID_TOP_K"), max(base_top_k * 2, 16))
             rerank = _envint(("RAG_TEN_MARK_RERANK_TOP_K", "RAG_RERANK_TOP_K"), base_top_k)
             neighbors = _envint(("RAG_TEN_MARK_CONTEXT_NEIGHBORS", "RAG_CONTEXT_NEIGHBORS"), 1)
         else:
-            retrieval = _envint(("RAG_RETRIEVAL_TOP_K",), base_top_k)
-            hybrid = _envint(("RAG_HYBRID_TOP_K",), retrieval)
-            rerank = _envint(("RAG_RERANK_TOP_K",), base_top_k)
+            retrieval = _envint(("RAG_RETRIEVAL_TOP_K",), max(base_top_k * 3, 18))
+            hybrid = _envint(("RAG_HYBRID_TOP_K",), max(base_top_k * 2, 12))
+            rerank = _envint(("RAG_RERANK_TOP_K",), max(base_top_k, 6))
             neighbors = _envint(("RAG_CONTEXT_NEIGHBORS",), 1)
 
         # Keep the stages coherent: never rank/rerank more than were retrieved.
@@ -1438,7 +1467,7 @@ class RAGService:
 
     @staticmethod
     def _merge_retrieval_channels(*groups: List[Dict]) -> List[Dict]:
-        """Deduplicate semantic and exact-keyword candidates without losing provenance."""
+        """Deduplicate semantic and lexical candidates while preserving independent channel scores."""
         merged: List[Dict] = []
         positions: Dict[str, int] = {}
         for group in groups:
@@ -1451,19 +1480,44 @@ class RAGService:
                 if not key:
                     continue
                 item = dict(candidate)
+                channel = str(item.get("retrieval_channel") or "semantic")
                 channels = set(item.get("retrieval_channels") or [])
-                channels.add(str(item.get("retrieval_channel") or "semantic"))
+                channels.add(channel)
                 item["retrieval_channels"] = sorted(channels)
+
+                # Track semantic vs lexical score independently (never copy keyword score into semantic_score).
+                if channel == "keyword":
+                    item.setdefault("lexical_score", item.get("score", 0.0))
+                    item.setdefault("semantic_score", 0.0)
+                else:
+                    item["semantic_score"] = item.get("semantic_score", item.get("score", 0.0))
+
                 if key in positions:
                     current = merged[positions[key]]
                     current_channels = set(current.get("retrieval_channels") or []) | channels
                     current["retrieval_channels"] = sorted(current_channels)
                     try:
-                        if float(item.get("score", 0) or 0) > float(current.get("score", 0) or 0):
-                            current.update(item)
-                            current["retrieval_channels"] = sorted(current_channels)
+                        cur_sem = float(current.get("semantic_score", 0.0) or 0.0)
+                        new_sem = float(item.get("semantic_score", 0.0) or 0.0)
+                        if new_sem > cur_sem:
+                            current["semantic_score"] = new_sem
+                            current["score"] = max(float(current.get("score", 0.0) or 0.0), new_sem)
                     except (TypeError, ValueError):
                         pass
+                    try:
+                        cur_lex = float(current.get("lexical_score", 0.0) or 0.0)
+                        new_lex = float(item.get("lexical_score", 0.0) or 0.0)
+                        if new_lex > cur_lex:
+                            current["lexical_score"] = new_lex
+                    except (TypeError, ValueError):
+                        pass
+                    if item.get("bm25_score") is not None:
+                        current["bm25_score"] = max(
+                            float(current.get("bm25_score", 0.0) or 0.0),
+                            float(item.get("bm25_score", 0.0) or 0.0),
+                        )
+                    if item.get("subtopic_match"):
+                        current["subtopic_match"] = item["subtopic_match"]
                     continue
                 positions[key] = len(merged)
                 merged.append(item)
@@ -1474,10 +1528,13 @@ class RAGService:
         question: str,
         user_id: str | None = None,
         pdf_id: str | None = None,
+        pdf_ids: List[str] | None = None,
         question_type: str | None = None,
         max_answer_tokens: int | None = None,
         conversation_history: List[Dict[str, str]] | None = None,
     ) -> Dict:
+        from ai.retrieval.query_analyzer import analyze_query, assess_subtopic_coverage
+
         logger.info("=" * 60)
         logger.info("Processing user question...")
         logger.info("=" * 60)
@@ -1493,10 +1550,19 @@ class RAGService:
 
             conversation_window = self._normalise_conversation_history(conversation_history)
             retrieval_query = self._follow_up_retrieval_query(question, conversation_window)
+            query_plan = analyze_query(question)
+            subtopics = query_plan["subtopics"]
 
-            # User Isolation
+            clean_pdf_ids = [
+                str(pid).strip() for pid in (pdf_ids or []) if pid is not None and str(pid).strip()
+            ]
+            effective_pdf_ids: List[str] | None = clean_pdf_ids if clean_pdf_ids else None
+            is_multi_pdf = bool(effective_pdf_ids and len(effective_pdf_ids) > 1)
+            single_pdf_id = effective_pdf_ids[0] if (effective_pdf_ids and len(effective_pdf_ids) == 1) else pdf_id
 
-            if not user_id or not pdf_id:
+            # User Isolation (fail closed unless user_id AND at least one authorized PDF are specified)
+
+            if not user_id or not (single_pdf_id or effective_pdf_ids):
                 logger.warning(
                     "[RAG] missing user_id/pdf_id "
                     "-> isolation enforced, "
@@ -1579,68 +1645,106 @@ class RAGService:
 
             stage_start = (time.perf_counter())
 
+            def _call_semantic(q_text: str, k_val: int) -> List[Dict]:
+                kwargs: Dict[str, Any] = {
+                    "query": q_text,
+                    "top_k": k_val,
+                    "user_id": user_id,
+                    "pdf_id": single_pdf_id,
+                    "timings": timings,
+                }
+                if is_multi_pdf and effective_pdf_ids:
+                    kwargs["pdf_ids"] = effective_pdf_ids
+                    kwargs["pdf_id"] = None
+                try:
+                    res = self.retrieval_service.retrieve_top_k(**kwargs)
+                except TypeError:
+                    # Backwards compatibility with test doubles lacking pdf_ids param.
+                    kwargs.pop("pdf_ids", None)
+                    kwargs["pdf_id"] = single_pdf_id or (effective_pdf_ids[0] if effective_pdf_ids else None)
+                    res = self.retrieval_service.retrieve_top_k(**kwargs)
+                return res if isinstance(res, list) else []
+
+            def _call_keyword(q_text: str, k_val: int) -> List[Dict]:
+                keyword_retrieval = getattr(self.retrieval_service, "retrieve_keyword_candidates", None)
+                if not callable(keyword_retrieval) or not (single_pdf_id or effective_pdf_ids):
+                    return []
+                kw_kwargs: Dict[str, Any] = {
+                    "pdf_id": None if is_multi_pdf else single_pdf_id,
+                    "user_id": user_id,
+                    "limit": k_val,
+                }
+                if is_multi_pdf and effective_pdf_ids:
+                    kw_kwargs["pdf_ids"] = effective_pdf_ids
+                try:
+                    res = keyword_retrieval(q_text, **kw_kwargs)
+                except TypeError:
+                    kw_kwargs.pop("pdf_ids", None)
+                    kw_kwargs["pdf_id"] = single_pdf_id or (effective_pdf_ids[0] if effective_pdf_ids else None)
+                    res = keyword_retrieval(q_text, **kw_kwargs)
+                return res if isinstance(res, list) else []
+
             try:
-                retrieved_chunks = (
-                    self.retrieval_service
-                    .retrieve_top_k(
-                        query=retrieval_query,
-                        top_k=retrieval_top_k,
-                        user_id=user_id,
-                        pdf_id=pdf_id,
-                        timings=timings,
-                    )
-                )
+                retrieved_chunks = _call_semantic(retrieval_query, retrieval_top_k)
             except Exception as error:
                 if not (isinstance(error, RetrievalError) or getattr(error, "is_retrieval_error", False)):
                     raise
-                # A retrieval-infrastructure failure (Chroma / pgvector / embedding model)
-                # must be distinguishable in diagnostics and must NEVER be
-                # silently reported as "no information found" or downgraded to
-                # an LLM-only answer. Log only the exception type (no message,
-                # so no document text can leak) and return the dedicated
-                # system-failure response.
                 timings["retrieve_ms"] = int((time.perf_counter() - stage_start) * 1000)
                 self._log_pipeline(
                     "[RAG] retrieval_status=SYSTEM_FAILURE "
                     "retrieve_ms=%d error=%s"
                     % (timings["retrieve_ms"], type(error).__name__)
                 )
-                return self._retrieval_failure_response(question, pdf_id=pdf_id)
+                return self._retrieval_failure_response(question, pdf_id=single_pdf_id)
 
-            # Ensure retrieval result is a list.
-            if not isinstance(retrieved_chunks, list):
-                retrieved_chunks = []
-
-            # A vector-only candidate set can omit an exact document heading.
-            # Add PDF-scoped keyword matches before hybrid ranking, never from
-            # another document or user. Older/fake retrieval services simply
-            # skip this optional capability.
+            # Channel 2: PDF-scoped BM25 keyword retrieval (preserves 2-char acronyms & subtopics).
             keyword_chunks: List[Dict] = []
-            keyword_retrieval = getattr(self.retrieval_service, "retrieve_keyword_candidates", None)
-            if callable(keyword_retrieval) and pdf_id:
-                try:
-                    keyword_chunks = keyword_retrieval(
-                        retrieval_query,
-                        pdf_id=pdf_id,
-                        user_id=user_id,
-                        limit=hybrid_top_k,
-                    )
-                except Exception as error:
-                    logger.warning(
-                        "[RAG] keyword retrieval failed; continuing semantic-only: %s",
-                        type(error).__name__,
-                    )
+            try:
+                keyword_chunks = _call_keyword(retrieval_query, hybrid_top_k)
+            except Exception as error:
+                logger.warning(
+                    "[RAG] keyword retrieval failed; continuing semantic-only: %s",
+                    type(error).__name__,
+                )
             retrieved_chunks = self._merge_retrieval_channels(retrieved_chunks, keyword_chunks)
+
+            # Second-pass targeted subtopic retrieval when a multi-concept query has uncovered subtopics.
+            if query_plan["is_multi_concept"] and subtopics and retrieved_chunks:
+                first_pass_cov = assess_subtopic_coverage(subtopics, retrieved_chunks)
+                extra_groups: List[List[Dict]] = []
+                for missing_sub in first_pass_cov["missing"][:6]:
+                    try:
+                        sub_sem = _call_semantic(missing_sub, 4)
+                    except Exception:
+                        sub_sem = []
+                    try:
+                        sub_kw = _call_keyword(missing_sub, 4)
+                    except Exception:
+                        sub_kw = []
+                    sub_hits = self._merge_retrieval_channels(sub_sem, sub_kw)
+                    # Only keep chunks that genuinely mention the missing subtopic (no filler padding).
+                    verified_sub_hits = [
+                        h for h in sub_hits
+                        if assess_subtopic_coverage([missing_sub], [h])["coverage_ratio"] > 0.0
+                    ]
+                    if verified_sub_hits:
+                        for h in verified_sub_hits[:2]:
+                            h["subtopic_match"] = missing_sub
+                        extra_groups.append(verified_sub_hits[:2])
+                if extra_groups:
+                    retrieved_chunks = self._merge_retrieval_channels(retrieved_chunks, *extra_groups)
 
             timings["retrieve_ms"] = int((time.perf_counter() - stage_start) * 1000)
 
-            for chunk in retrieved_chunks:
-                if isinstance(chunk, dict):
-                    chunk["semantic_score"] = (chunk.get("score", 0.0))
-
-            # Hybrid Search
+            # Hybrid Search (preserves independent semantic_score & lexical_score)
 
             stage_start = (time.perf_counter())
+
+            # Keep subtopic-matched hits protected during hybrid cutoff so multi-concept questions
+            # never drop the sole chunk covering 1 of 4 requested algorithms.
+            protected_subtopic_hits = [
+                c for c in retrieved_chunks if isinstance(c, dict) and c.get("subtopic_match")
+            ]
 
             try:
                 retrieved_chunks = self.hybrid_search.rank(
@@ -1649,14 +1753,14 @@ class RAGService:
                     limit=hybrid_top_k,
                 )
             except Exception as error:
-                # Ranking is an optimisation, not permission to discard
-                # already-isolated Chroma evidence. Continue with retrieval
-                # order and report the degradation in logs.
                 logger.warning("[RAG] hybrid ranking failed; using retrieval order: %s", type(error).__name__)
                 retrieved_chunks = retrieved_chunks[:hybrid_top_k]
 
             if not isinstance(retrieved_chunks, list):
                 retrieved_chunks = []
+
+            if protected_subtopic_hits:
+                retrieved_chunks = self._merge_retrieval_channels(retrieved_chunks, protected_subtopic_hits)
 
             timings["rank_ms"] = int((time.perf_counter() - stage_start) * 1000)
 
@@ -1665,24 +1769,22 @@ class RAGService:
             stage_start = (time.perf_counter())
 
             try:
+                rerank_limit = max(rerank_top_k, len(subtopics)) if query_plan["is_multi_concept"] else rerank_top_k
                 retrieved_chunks = self.reranker_service.rerank(
                     retrieval_query,
                     retrieved_chunks,
-                    top_k=rerank_top_k,
+                    top_k=rerank_limit,
                 )
             except Exception as error:
-                # The cross-encoder is optional at runtime. A cold model cache
-                # or inference failure must not turn a valid retrieval into a
-                # fabricated answer or a complete outage.
                 logger.warning("[RAG] reranking failed; using hybrid ranking: %s", type(error).__name__)
-                retrieved_chunks = retrieved_chunks[:rerank_top_k]
+                retrieved_chunks = retrieved_chunks[:max(rerank_top_k, len(protected_subtopic_hits))]
 
             if not isinstance(retrieved_chunks, list):
                 retrieved_chunks = []
 
             timings["rerank_ms"] = int((time.perf_counter() - stage_start) * 1000)
 
-            # Evidence Classification
+            # Evidence Classification & Subtopic Coverage
 
             stage_start = (time.perf_counter())
 
@@ -1692,6 +1794,28 @@ class RAGService:
                 evidence,
                 best_score,
             ) = self.classify_evidence(evidence_query, retrieved_chunks)
+
+            # Ensure verified targeted subtopic hits stay in evidence even if their combined
+            # global query score was diluted across 4+ distinct concepts.
+            if evidence_level != "none" and protected_subtopic_hits:
+                evidence = self._merge_retrieval_channels(evidence, protected_subtopic_hits)
+
+            coverage_report = assess_subtopic_coverage(subtopics, evidence) if subtopics else {
+                "subtopics": [],
+                "supported": [],
+                "missing": [],
+                "coverage_ratio": 1.0 if evidence else 0.0,
+                "per_subtopic_hits": {},
+            }
+            # When a multi-concept question has BOTH supported and genuinely missing subtopics,
+            # mark as partial so the answer discloses the missing subtopic explicitly.
+            if (
+                evidence_level == "sufficient"
+                and query_plan["is_multi_concept"]
+                and coverage_report["supported"]
+                and coverage_report["missing"]
+            ):
+                evidence_level = "partial"
 
             timings["classify_ms"] = int((time.perf_counter() - stage_start) * 1000)
 
@@ -1834,6 +1958,7 @@ class RAGService:
                         context,
                         partial=False,
                         conversation_history=conversation_window,
+                        coverage_report=coverage_report,
                     )
                     if is_ten_mark
                     else self.prompt_service
@@ -1841,6 +1966,7 @@ class RAGService:
                         question,
                         context,
                         conversation_history=conversation_window,
+                        coverage_report=coverage_report,
                     )
                 )
                 timings["prompt_ms"] = int((time.perf_counter() - stage_start) * 1000)
@@ -1900,7 +2026,8 @@ class RAGService:
                     verified_sources, grounding_score = self._verify_supporting_sources(
                         answer=answer,
                         candidate_chunks=context_chunks,
-                        requested_pdf_id=resolved_pdf_id,
+                        requested_pdf_id=None if is_multi_pdf else resolved_pdf_id,
+                        requested_pdf_ids=effective_pdf_ids,
                         question=evidence_query,
                     )
 
@@ -1924,6 +2051,12 @@ class RAGService:
                     answer = (f"{answer}" f"{figure_note}")
 
                 self.successful_requests += 1
+                citation_acc = self._verify_inline_citations(answer, verified_sources)
+                ret_lat_ms = round(
+                    timings.get("retrieve_ms", 0) + timings.get("rank_ms", 0) + timings.get("rerank_ms", 0) + timings.get("classify_ms", 0),
+                    2,
+                )
+                gen_lat_ms = round(timings.get("prompt_ms", 0) + timings.get("llm_ms", 0), 2)
 
                 provider_key = getattr(self.llm_service, "provider_key", None) or getattr(self.llm_service, "provider_name", None)
                 provider_model = getattr(self.llm_service, "model_name", None)
@@ -1939,6 +2072,10 @@ class RAGService:
                     "is_from_pdf": True,
                     "confidence": best_score,
                     "grounding_score": round(grounding_score, 4),
+                    "citation_accuracy": citation_acc,
+                    "coverage_report": coverage_report,
+                    "retrieval_latency_ms": ret_lat_ms,
+                    "generation_latency_ms": gen_lat_ms,
                     "sources": verified_sources,
                     "relatedConcepts": (related_concepts),
                     "retrievalMethod": ("chroma-hybrid-reranked"),
@@ -1976,10 +2113,16 @@ class RAGService:
                     context,
                     partial=True,
                     conversation_history=conversation_window,
+                    coverage_report=coverage_report,
                 )
                 if is_ten_mark
                 else self.prompt_service
-                .build_partial_prompt(question, context, conversation_history=conversation_window)
+                .build_partial_prompt(
+                    question,
+                    context,
+                    conversation_history=conversation_window,
+                    coverage_report=coverage_report,
+                )
             )
             timings["prompt_ms"] = int((time.perf_counter() - stage_start) * 1000)
 
@@ -2044,7 +2187,8 @@ class RAGService:
                 verified_sources, grounding_score = self._verify_supporting_sources(
                     answer=answer,
                     candidate_chunks=context_chunks,
-                    requested_pdf_id=resolved_pdf_id,
+                    requested_pdf_id=None if is_multi_pdf else resolved_pdf_id,
+                    requested_pdf_ids=effective_pdf_ids,
                     question=evidence_query,
                 )
 
@@ -2068,6 +2212,12 @@ class RAGService:
                 answer = (f"{answer}" f"{figure_note}")
 
             self.successful_requests += 1
+            citation_acc = self._verify_inline_citations(answer, verified_sources)
+            ret_lat_ms = round(
+                timings.get("retrieve_ms", 0) + timings.get("rank_ms", 0) + timings.get("rerank_ms", 0) + timings.get("classify_ms", 0),
+                2,
+            )
+            gen_lat_ms = round(timings.get("prompt_ms", 0) + timings.get("llm_ms", 0), 2)
 
             logger.info("Question answered successfully.")
 
@@ -2085,6 +2235,10 @@ class RAGService:
                 "is_from_pdf": True,
                 "confidence": best_score,
                 "grounding_score": round(grounding_score, 4),
+                "citation_accuracy": citation_acc,
+                "coverage_report": coverage_report,
+                "retrieval_latency_ms": ret_lat_ms,
+                "generation_latency_ms": gen_lat_ms,
                 "sources": verified_sources,
                 "relatedConcepts": (related_concepts),
                 "retrievalMethod": ("chroma-hybrid-reranked"),

@@ -1,0 +1,598 @@
+{
+  "mode": "baseline",
+  "backend": "tfidf-extractive (offline pure-Python; live SentenceTransformers/ChromaDB/LLM not installed in VM)",
+  "chunk_config": {
+    "chunk_tokens": "legacy-1200chars",
+    "overlap_tokens": "legacy-160chars"
+  },
+  "cases_evaluated": 18,
+  "metrics": {
+    "context_precision": 0.6239,
+    "context_recall": 0.9537,
+    "faithfulness": 0.9815,
+    "answer_relevancy": 0.4742,
+    "answer_correctness": 0.6711,
+    "retrieval_hit_rate": 1.0,
+    "citation_accuracy": 0.9303,
+    "question_coverage": 0.8722,
+    "hallucination_rate": 0.0185,
+    "retrieval_latency_ms": {
+      "p50": 1.37,
+      "mean": 1.42,
+      "p95": 2.08
+    },
+    "generation_latency_ms": {
+      "p50": 0.92,
+      "mean": 0.95,
+      "p95": 1.39
+    }
+  },
+  "ingestion": {
+    "os_scheduling": {
+      "pages": 5,
+      "chars": 6225,
+      "chunks": 22,
+      "avg_chunk_words": 44.5,
+      "extract_ms": 17.43,
+      "chunk_ms": 2.0,
+      "header_footer_leaks": 10,
+      "table_rows_preserved": 0,
+      "required_meta_keys_present": false
+    },
+    "dbms_networks": {
+      "pages": 4,
+      "chars": 3497,
+      "chunks": 15,
+      "avg_chunk_words": 33.3,
+      "extract_ms": 10.73,
+      "chunk_ms": 0.84,
+      "header_footer_leaks": 8,
+      "table_rows_preserved": 0,
+      "required_meta_keys_present": false
+    },
+    "scanned_blank": {
+      "detected_unreadable": true,
+      "error_code": "PDF_TEXT_NOT_FOUND"
+    },
+    "corrupted_stub": {
+      "detected_corrupted": true,
+      "error_code": "INVALID_PDF"
+    },
+    "header_footer_leaks": 18,
+    "table_rows_preserved": 0
+  },
+  "details": [
+    {
+      "id": "Q01",
+      "category": "factual",
+      "mode": "rag",
+      "refused": false,
+      "hit_rate": 1.0,
+      "context_precision": 0.3889,
+      "context_recall": 1.0,
+      "question_coverage": 1.0,
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.6191,
+      "answer_correctness": 0.8985,
+      "citation_accuracy": 0.5625,
+      "hallucination_rate": 0.0,
+      "sources_pages": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "inline_pages": [
+        1,
+        1,
+        4,
+        1,
+        3,
+        3,
+        3,
+        3
+      ],
+      "missing_subtopics_expected": [],
+      "retrieval_latency_ms": 3.46,
+      "generation_latency_ms": 2.31
+    },
+    {
+      "id": "Q02",
+      "category": "factual",
+      "mode": "rag",
+      "refused": false,
+      "hit_rate": 1.0,
+      "context_precision": 0.4,
+      "context_recall": 1.0,
+      "question_coverage": 1.0,
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.3938,
+      "answer_correctness": 0.6873,
+      "citation_accuracy": 1.0,
+      "hallucination_rate": 0.0,
+      "sources_pages": [
+        2,
+        3,
+        4
+      ],
+      "inline_pages": [
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2
+      ],
+      "missing_subtopics_expected": [],
+      "retrieval_latency_ms": 1.86,
+      "generation_latency_ms": 1.24
+    },
+    {
+      "id": "Q03",
+      "category": "factual",
+      "mode": "rag",
+      "refused": false,
+      "hit_rate": 1.0,
+      "context_precision": 0.2273,
+      "context_recall": 1.0,
+      "question_coverage": 0.5,
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.3028,
+      "answer_correctness": 0.436,
+      "citation_accuracy": 0.9125,
+      "hallucination_rate": 0.0,
+      "sources_pages": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "inline_pages": [
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        4
+      ],
+      "missing_subtopics_expected": [],
+      "retrieval_latency_ms": 1.77,
+      "generation_latency_ms": 1.18
+    },
+    {
+      "id": "Q04",
+      "category": "factual",
+      "mode": "rag_enriched",
+      "refused": false,
+      "hit_rate": 1.0,
+      "context_precision": 0.6364,
+      "context_recall": 1.0,
+      "question_coverage": 1.0,
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.3572,
+      "answer_correctness": 0.8163,
+      "citation_accuracy": 1.0,
+      "hallucination_rate": 0.0,
+      "sources_pages": [
+        4,
+        5
+      ],
+      "inline_pages": [
+        4,
+        4,
+        4,
+        4,
+        4,
+        4,
+        4,
+        4
+      ],
+      "missing_subtopics_expected": [],
+      "retrieval_latency_ms": 1.37,
+      "generation_latency_ms": 0.92
+    },
+    {
+      "id": "Q05",
+      "category": "short_term",
+      "mode": "rag",
+      "refused": false,
+      "hit_rate": 1.0,
+      "context_precision": 0.4444,
+      "context_recall": 1.0,
+      "question_coverage": 1.0,
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.3424,
+      "answer_correctness": 0.8731,
+      "citation_accuracy": 0.825,
+      "hallucination_rate": 0.0,
+      "sources_pages": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "inline_pages": [
+        4,
+        1,
+        4,
+        4,
+        4,
+        4,
+        4,
+        2
+      ],
+      "missing_subtopics_expected": [],
+      "retrieval_latency_ms": 2.01,
+      "generation_latency_ms": 1.34
+    },
+    {
+      "id": "Q06",
+      "category": "multi_concept",
+      "mode": "rag",
+      "refused": false,
+      "hit_rate": 1.0,
+      "context_precision": 0.7333,
+      "context_recall": 0.8333,
+      "question_coverage": 1.0,
+      "faithfulness": 0.8333,
+      "answer_relevancy": 0.4427,
+      "answer_correctness": 0.5193,
+      "citation_accuracy": 1.0,
+      "hallucination_rate": 0.1667,
+      "sources_pages": [
+        3,
+        4,
+        5
+      ],
+      "inline_pages": [
+        4,
+        4,
+        4,
+        4,
+        4,
+        4,
+        3,
+        3
+      ],
+      "missing_subtopics_expected": [],
+      "retrieval_latency_ms": 1.63,
+      "generation_latency_ms": 1.09
+    },
+    {
+      "id": "Q07",
+      "category": "table_lookup",
+      "mode": "rag",
+      "refused": false,
+      "hit_rate": 1.0,
+      "context_precision": 0.8333,
+      "context_recall": 1.0,
+      "question_coverage": 0.5,
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.4096,
+      "answer_correctness": 0.3148,
+      "citation_accuracy": 0.7375,
+      "hallucination_rate": 0.0,
+      "sources_pages": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "inline_pages": [
+        3,
+        2,
+        1,
+        2,
+        4,
+        1,
+        3,
+        1
+      ],
+      "missing_subtopics_expected": [],
+      "retrieval_latency_ms": 2.08,
+      "generation_latency_ms": 1.39
+    },
+    {
+      "id": "Q08",
+      "category": "multi_concept",
+      "mode": "rag",
+      "refused": false,
+      "hit_rate": 1.0,
+      "context_precision": 0.3636,
+      "context_recall": 1.0,
+      "question_coverage": 0.4,
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.2229,
+      "answer_correctness": 0.3242,
+      "citation_accuracy": 1.0,
+      "hallucination_rate": 0.0,
+      "sources_pages": [
+        4,
+        5
+      ],
+      "inline_pages": [
+        5,
+        5,
+        5,
+        5,
+        5,
+        5
+      ],
+      "missing_subtopics_expected": [],
+      "retrieval_latency_ms": 1.47,
+      "generation_latency_ms": 0.98
+    },
+    {
+      "id": "Q09",
+      "category": "partial_coverage",
+      "mode": "rag_enriched",
+      "refused": false,
+      "hit_rate": 1.0,
+      "context_precision": 0.7333,
+      "context_recall": 0.8333,
+      "question_coverage": 0.8,
+      "faithfulness": 0.8333,
+      "answer_relevancy": 0.3888,
+      "answer_correctness": 0.6907,
+      "citation_accuracy": 1.0,
+      "hallucination_rate": 0.1667,
+      "sources_pages": [
+        3,
+        4,
+        5
+      ],
+      "inline_pages": [
+        4,
+        4,
+        4,
+        4,
+        4,
+        4,
+        3,
+        3
+      ],
+      "missing_subtopics_expected": [
+        "Multilevel Feedback Queue"
+      ],
+      "retrieval_latency_ms": 1.64,
+      "generation_latency_ms": 1.09
+    },
+    {
+      "id": "Q10",
+      "category": "short_term",
+      "mode": "rag",
+      "refused": false,
+      "hit_rate": 1.0,
+      "context_precision": 0.6,
+      "context_recall": 1.0,
+      "question_coverage": 1.0,
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.376,
+      "answer_correctness": 0.8044,
+      "citation_accuracy": 1.0,
+      "hallucination_rate": 0.0,
+      "sources_pages": [
+        1,
+        2
+      ],
+      "inline_pages": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "missing_subtopics_expected": [],
+      "retrieval_latency_ms": 1.16,
+      "generation_latency_ms": 0.77
+    },
+    {
+      "id": "Q11",
+      "category": "table_lookup",
+      "mode": "rag_enriched",
+      "refused": false,
+      "hit_rate": 1.0,
+      "context_precision": 0.2,
+      "context_recall": 1.0,
+      "question_coverage": 1.0,
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.2607,
+      "answer_correctness": 0.787,
+      "citation_accuracy": 1.0,
+      "hallucination_rate": 0.0,
+      "sources_pages": [
+        2,
+        3
+      ],
+      "inline_pages": [
+        2,
+        2,
+        2
+      ],
+      "missing_subtopics_expected": [],
+      "retrieval_latency_ms": 0.94,
+      "generation_latency_ms": 0.63
+    },
+    {
+      "id": "Q12",
+      "category": "comparison",
+      "mode": "rag_enriched",
+      "refused": false,
+      "hit_rate": 1.0,
+      "context_precision": 0.9,
+      "context_recall": 1.0,
+      "question_coverage": 1.0,
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.4878,
+      "answer_correctness": 0.6843,
+      "citation_accuracy": 0.8833,
+      "hallucination_rate": 0.0,
+      "sources_pages": [
+        3,
+        4
+      ],
+      "inline_pages": [
+        3,
+        3,
+        4,
+        3,
+        3,
+        3
+      ],
+      "missing_subtopics_expected": [],
+      "retrieval_latency_ms": 1.23,
+      "generation_latency_ms": 0.82
+    },
+    {
+      "id": "Q13",
+      "category": "short_term",
+      "mode": "rag_enriched",
+      "refused": false,
+      "hit_rate": 1.0,
+      "context_precision": 0.4,
+      "context_recall": 1.0,
+      "question_coverage": 1.0,
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.2934,
+      "answer_correctness": 0.4441,
+      "citation_accuracy": 0.825,
+      "hallucination_rate": 0.0,
+      "sources_pages": [
+        3,
+        4
+      ],
+      "inline_pages": [
+        4,
+        4,
+        4,
+        3
+      ],
+      "missing_subtopics_expected": [],
+      "retrieval_latency_ms": 0.97,
+      "generation_latency_ms": 0.65
+    },
+    {
+      "id": "Q14",
+      "category": "multi_doc",
+      "mode": "rag_enriched",
+      "refused": false,
+      "hit_rate": 1.0,
+      "context_precision": 0.6364,
+      "context_recall": 0.5,
+      "question_coverage": 0.5,
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.2358,
+      "answer_correctness": 0.2132,
+      "citation_accuracy": 1.0,
+      "hallucination_rate": 0.0,
+      "sources_pages": [
+        4,
+        5
+      ],
+      "inline_pages": [
+        4,
+        4,
+        4,
+        4,
+        4
+      ],
+      "missing_subtopics_expected": [],
+      "retrieval_latency_ms": 1.2,
+      "generation_latency_ms": 0.8
+    },
+    {
+      "id": "Q15",
+      "category": "comparison",
+      "mode": "rag",
+      "refused": false,
+      "hit_rate": 1.0,
+      "context_precision": 0.7333,
+      "context_recall": 1.0,
+      "question_coverage": 1.0,
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.4033,
+      "answer_correctness": 0.5864,
+      "citation_accuracy": 1.0,
+      "hallucination_rate": 0.0,
+      "sources_pages": [
+        2,
+        4,
+        5
+      ],
+      "inline_pages": [
+        4,
+        4,
+        4,
+        4,
+        2,
+        4,
+        4,
+        2
+      ],
+      "missing_subtopics_expected": [],
+      "retrieval_latency_ms": 1.67,
+      "generation_latency_ms": 1.12
+    },
+    {
+      "id": "Q16",
+      "category": "unsupported",
+      "mode": "insufficient_context",
+      "refused": true,
+      "hit_rate": 1.0,
+      "context_precision": 1.0,
+      "context_recall": 1.0,
+      "question_coverage": 1.0,
+      "faithfulness": 1.0,
+      "answer_relevancy": 1.0,
+      "answer_correctness": 1.0,
+      "citation_accuracy": 1.0,
+      "hallucination_rate": 0.0,
+      "sources_pages": [],
+      "retrieval_latency_ms": 0.55,
+      "generation_latency_ms": 0.37
+    },
+    {
+      "id": "Q17",
+      "category": "unsupported",
+      "mode": "insufficient_context",
+      "refused": true,
+      "hit_rate": 1.0,
+      "context_precision": 1.0,
+      "context_recall": 1.0,
+      "question_coverage": 1.0,
+      "faithfulness": 1.0,
+      "answer_relevancy": 1.0,
+      "answer_correctness": 1.0,
+      "citation_accuracy": 1.0,
+      "hallucination_rate": 0.0,
+      "sources_pages": [],
+      "retrieval_latency_ms": 0.3,
+      "generation_latency_ms": 0.2
+    },
+    {
+      "id": "Q18",
+      "category": "isolation",
+      "mode": "insufficient_context",
+      "refused": true,
+      "hit_rate": 1.0,
+      "context_precision": 1.0,
+      "context_recall": 1.0,
+      "question_coverage": 1.0,
+      "faithfulness": 1.0,
+      "answer_relevancy": 1.0,
+      "answer_correctness": 1.0,
+      "citation_accuracy": 1.0,
+      "hallucination_rate": 0.0,
+      "sources_pages": [],
+      "retrieval_latency_ms": 0.26,
+      "generation_latency_ms": 0.17
+    }
+  ]
+}

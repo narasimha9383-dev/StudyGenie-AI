@@ -114,6 +114,23 @@ you cannot verify reliably, return ONLY this exact sentence:
             + "\n"
         )
 
+    @staticmethod
+    def _coverage_block(coverage_report: Dict | None) -> str:
+        """Render explicit supported vs missing subtopic checklist for the LLM."""
+        if not isinstance(coverage_report, dict):
+            return ""
+        supported = [str(s).strip() for s in (coverage_report.get("supported") or []) if str(s).strip()]
+        missing = [str(s).strip() for s in (coverage_report.get("missing") or []) if str(s).strip()]
+        if not supported and not missing:
+            return ""
+        lines = ["\nSubtopic coverage checklist", "-------------------------"]
+        if supported:
+            lines.append("Supported subtopics (cover every one from context): " + ", ".join(supported))
+        if missing:
+            lines.append("Missing subtopics (NOT found in uploaded material): " + ", ".join(missing))
+            lines.append("State explicitly that the missing subtopics are not covered in the uploaded material. Do NOT invent answers for them.")
+        return "\n".join(lines) + "\n"
+
     # ------------------------------------------------------------------
     # RAG
     # ------------------------------------------------------------------
@@ -143,6 +160,7 @@ Mention the source heading or page when available.
         question: str,
         context: List[str],
         conversation_history: List[Dict] | None = None,
+        coverage_report: Dict | None = None,
     ) -> str:
         """Answer strictly from retrieved document context."""
 
@@ -151,11 +169,17 @@ Answer the student's question using ONLY the study material below.
 
 Rules:
 - Use only information supported by the context.
-- Synthesise the information in your own words.
-- Do not add unsupported facts.
-- Never invent source names, headings, or page numbers.
+- Synthesise the information in your own words while preserving exact formulas,
+  numbers, and technical terminology from the source.
+- Do not add unsupported facts or external knowledge.
+- Never invent source names, headings, or page numbers; cite pages only as
+  they appear in the context headers (e.g. [Page 2]).
 - Answer all supported parts of the question by combining the relevant context
   blocks; do not rely on only the first matching block.
+- When helpful for a descriptive or exam question, organize naturally using:
+  Definition, Detailed Explanation, Important Points, Examples (if supported),
+  Advantages/Disadvantages (if supported), and Conclusion. Do NOT force sections
+  that the question or context does not support.
 - Keep model types and framework components separate. Do not turn examples or
   applications into components, and do not transfer properties between models.
 - Avoid repeating the same statement in different wording.
@@ -163,7 +187,7 @@ Rules:
 Study material context
 ----------------------
 {cls._join_context(context)}
-{cls._conversation_block(conversation_history)}
+{cls._coverage_block(coverage_report)}{cls._conversation_block(conversation_history)}
 
 Question
 --------
@@ -178,6 +202,7 @@ Answer:
         question: str,
         context: List[str],
         conversation_history: List[Dict] | None = None,
+        coverage_report: Dict | None = None,
     ) -> str:
         """Answer only the portion directly supported by retrieved context."""
 
@@ -185,7 +210,9 @@ Answer:
 ROLE: StudyGenie, an academic study assistant.
 TASK: Answer the question from the supplied study material.
 SOURCE RULE: Use only facts supported by the context. Do not use general knowledge.
-QUALITY: Answer the supported part directly. If the context is incomplete, say what it does not cover; do not fill gaps.
+QUALITY: Answer every supported part clearly and directly (preserving formulas and
+terminology). Explicitly state which requested parts or subtopics are NOT covered
+in the uploaded material; never fill gaps with outside knowledge.
 CONCEPT SAFETY: Keep definitions, framework components, examples, and model
 types separate. Never use a nearby example as the answer to a framework or
 component question, and never import properties from another model type.
@@ -193,7 +220,7 @@ component question, and never import properties from another model type.
 Study material context
 ----------------------
 {cls._join_context(context)}
-{cls._conversation_block(conversation_history)}
+{cls._coverage_block(coverage_report)}{cls._conversation_block(conversation_history)}
 
 Question
 --------
@@ -248,6 +275,7 @@ Answer:
         context: List[str],
         partial: bool = False,
         conversation_history: List[Dict] | None = None,
+        coverage_report: Dict | None = None,
     ) -> str:
         """Build a grounded university-style 10-mark answer prompt."""
 
@@ -292,7 +320,7 @@ Rules:
 Study material
 --------------
 {cls._join_context(context)}
-{cls._conversation_block(conversation_history)}
+{cls._coverage_block(coverage_report)}{cls._conversation_block(conversation_history)}
 
 Question
 --------

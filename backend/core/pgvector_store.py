@@ -228,6 +228,7 @@ class PgVectorRetrievalService:
         top_k: int = DEFAULT_TOP_K,
         user_id: Optional[str] = None,
         pdf_id: Optional[str] = None,
+        pdf_ids: Optional[List[str]] = None,
         timings: Optional[Dict[str, float]] = None,
     ) -> List[Dict[str, Any]]:
         clean_query = str(query or "").strip()
@@ -253,7 +254,11 @@ class PgVectorRetrievalService:
         if user_id and str(user_id).strip():
             clauses.append("user_id = %s")
             params.append(str(user_id).strip())
-        if pdf_id and str(pdf_id).strip():
+        clean_pdf_ids = [str(p).strip() for p in (pdf_ids or []) if p is not None and str(p).strip()]
+        if clean_pdf_ids:
+            clauses.append("pdf_id = ANY(%s)")
+            params.append(clean_pdf_ids)
+        elif pdf_id and str(pdf_id).strip():
             clauses.append("pdf_id = %s")
             params.append(str(pdf_id).strip())
         if not clauses:
@@ -300,35 +305,77 @@ class PgVectorRetrievalService:
     def retrieve_keyword_candidates(
         self,
         query: str,
-        pdf_id: Optional[str],
+        pdf_id: Optional[str] = None,
         user_id: Optional[str] = None,
         limit: int = 20,
+        pdf_ids: Optional[List[str]] = None,
     ) -> List[Dict[str, Any]]:
-        if not query or not str(query).strip() or not pdf_id or not user_id:
+        from collections import Counter
+        import math
+        from ai.retrieval.query_analyzer import expand_query, tokenize_technical
+
+        clean_pdf_ids = [
+            str(pid).strip() for pid in (pdf_ids or []) if pid is not None and str(pid).strip()
+        ]
+        if not clean_pdf_ids and pdf_id and str(pdf_id).strip():
+            clean_pdf_ids = [str(pdf_id).strip()]
+
+        if not query or not str(query).strip() or not clean_pdf_ids or not user_id:
             return []
-        query_terms = set(_TERM_RE.findall(str(query).lower()))
-        if not query_terms:
+        query_tokens = tokenize_technical(expand_query(str(query)))
+        if not query_tokens:
             return []
         self.ensure_schema()
 
         try:
             rows = self._get_pg_db()._fetchall(
-                "SELECT doc_id, content, metadata FROM vector_chunks WHERE user_id = %s AND pdf_id = %s",
-                [str(user_id).strip(), str(pdf_id).strip()],
+                "SELECT doc_id, content, metadata FROM vector_chunks WHERE user_id = %s AND pdf_id = ANY(%s)",
+                [str(user_id).strip(), clean_pdf_ids],
             )
         except Exception as exc:
             logger.warning("[RAG] pgvector keyword retrieval unavailable: %s", type(exc).__name__)
             return []
 
-        matches: List[Dict[str, Any]] = []
+        scoped_docs = []
         for doc_id, content, metadata in rows:
             text = str(content or "").strip()
             if not text:
                 continue
-            doc_terms = set(_TERM_RE.findall(text.lower()))
-            overlap = len(query_terms & doc_terms) / len(query_terms)
-            if overlap < 0.34:
-                continue
+            scoped_docs.append((doc_id, text, metadata, tokenize_technical(text)))
+
+        if not scoped_docs:
+            return []
+
+        n_docs = len(scoped_docs)
+        tfs = [Counter(dtoks) for _, _, _, dtoks in scoped_docs]
+        avg_dl = sum(len(dtoks) for _, _, _, dtoks in scoped_docs) / max(n_docs, 1)
+        df: Counter[str] = Counter()
+        for tf in tfs:
+            for term in tf:
+                df[term] += 1
+
+        q_unique = set(query_tokens)
+        k1, b = 1.5, 0.75
+        raw_matches = []
+        for (doc_id, text, metadata, _), tf in zip(scoped_docs, tfs):
+            dl = sum(tf.values())
+            score = 0.0
+            for qt in q_unique:
+                freq = tf.get(qt, 0)
+                if freq == 0:
+                    continue
+                idf = math.log(1.0 + (n_docs - df[qt] + 0.5) / (df[qt] + 0.5))
+                score += idf * (freq * (k1 + 1.0)) / max(freq + k1 * (1.0 - b + b * (dl / max(avg_dl, 1.0))), 1e-9)
+            if score > 0.0:
+                raw_matches.append((score, doc_id, text, metadata))
+
+        if not raw_matches:
+            return []
+
+        max_score = max(s for s, _, _, _ in raw_matches) or 1.0
+        matches: List[Dict[str, Any]] = []
+        for raw_score, doc_id, text, metadata in raw_matches:
+            norm_score = round(raw_score / max_score, 6)
             meta = dict(metadata) if isinstance(metadata, dict) else {}
             matches.append(
                 {
@@ -336,13 +383,14 @@ class PgVectorRetrievalService:
                     "content": text,
                     "document": text,
                     "metadata": meta,
-                    "score": overlap,
-                    "lexical_score": overlap,
+                    "score": norm_score,
+                    "lexical_score": norm_score,
+                    "bm25_score": round(raw_score, 6),
                     "retrieval_channel": "keyword",
                 }
             )
-        matches.sort(key=lambda item: item["score"], reverse=True)
-        return matches[:max(1, int(limit))]
+        matches.sort(key=lambda item: item["bm25_score"], reverse=True)
+        return matches[: max(1, int(limit))]
 
     def fetch_by_chunk_ids(
         self,

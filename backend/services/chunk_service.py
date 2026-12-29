@@ -1,4 +1,4 @@
-"""Structure-aware semantic chunking and lightweight document analysis."""
+"""Structure-aware, token-configurable semantic chunking and document analysis."""
 
 from __future__ import annotations
 
@@ -10,12 +10,58 @@ from typing import Any
 
 from core.db import utc_now
 
-_SENTENCE_PATTERN = re.compile(r"[^.!?\n]+[.!?]+|[^.!?\n]+$")
+# Match sentence boundaries without breaking common abbreviations (e.g., i.e., Fig. 1, decimals 3.14).
+_ABBREV_RE = re.compile(r"\b(?:e\.g|i\.e|fig|eq|sec|no|vs|etc|dr|prof|mr|ms|al)\.", re.IGNORECASE)
+_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9(\[])")
+_LEGACY_SENTENCE_PATTERN = re.compile(r"[^.!?\n]+[.!?]+|[^.!?\n]+$")
+
+# Approximate token -> character factor for English academic prose (~4 chars/token;
+# word-level token counting is used directly for budget decisions).
+DEFAULT_TARGET_TOKENS = 500
+DEFAULT_OVERLAP_TOKENS = 100
+
+
+def _estimate_tokens(text: str) -> int:
+    """Estimate token count conservatively (1.3 * whitespace words for subword models)."""
+    words = len(str(text or "").split())
+    return max(0, int(round(words * 1.25)))
+
+
+def _split_sentences_safe(paragraph: str) -> list[str]:
+    """Split a paragraph into sentences while protecting abbreviations, formulas, and tables."""
+    text = str(paragraph or "").strip()
+    if not text:
+        return []
+    # Keep Markdown tables intact as a single unit whenever possible.
+    if text.startswith("|") and "\n|" in text:
+        return [text]
+    # Keep formula lines intact.
+    if re.search(r"[=≈≤≥√∑∫→]|->", text) and len(text) < 300 and "\n" not in text:
+        return [text]
+
+    placeholders: dict[str, str] = {}
+
+    def mask(match: re.Match[str]) -> str:
+        key = f"__ABBR_{len(placeholders)}__"
+        placeholders[key] = match.group(0)
+        return key
+
+    protected = _ABBREV_RE.sub(mask, text)
+    parts = _SENTENCE_SPLIT_RE.split(protected)
+    sentences: list[str] = []
+    for part in parts:
+        restored = part
+        for key, original in placeholders.items():
+            restored = restored.replace(key, original)
+        cleaned = restored.strip()
+        if cleaned:
+            sentences.append(cleaned)
+    return sentences or [text]
 
 
 def detect_heading(raw_line: str) -> dict[str, Any] | None:
     line = str(raw_line or "").strip()
-    if not line or len(line) > 120:
+    if not line or len(line) > 120 or line.startswith("|"):
         return None
     md = re.match(r"^(#{1,6})\s+(.*\S)\s*$", line)
     if md:
@@ -23,6 +69,9 @@ def detect_heading(raw_line: str) -> dict[str, Any] | None:
     numbered = re.match(r"^(\d+(?:\.\d+)*)\.?\s+([A-Za-z].{1,98})$", line)
     if numbered and not re.search(r"[.!?]$", line):
         depth = len([p for p in numbered.group(1).split(".") if p])
+        # Avoid mistaking numbered list sentences ("1. Mutual Exclusion: At least one...")
+        if ":" in numbered.group(2) and len(numbered.group(2).split()) > 6:
+            return None
         return {"text": f"{numbered.group(1)} {numbered.group(2).strip()}", "level": min(depth, 6)}
     if re.match(r"^(chapter|unit|section|part|module|lesson)\b", line, re.I) and len(line) <= 100 and not re.search(r"[.!?]$", line):
         return {"text": line, "level": 1}
@@ -51,6 +100,53 @@ def detect_asset(raw_line: str) -> dict[str, str] | None:
     return {"kind": kind, "id": asset_id, "caption": f"{asset_id}: {rest}" if rest else asset_id}
 
 
+def _build_sentence_overlap(units: list[str], overlap_tokens: int) -> list[str]:
+    """Select trailing complete sentences/blocks up to ``overlap_tokens`` (never mid-word)."""
+    if overlap_tokens <= 0 or not units:
+        return []
+    picked: list[str] = []
+    acc = 0
+    for unit in reversed(units):
+        # Do not duplicate entire Markdown tables as overlap filler.
+        if unit.startswith("|") and "\n|" in unit:
+            break
+        u_tok = _estimate_tokens(unit)
+        if picked and acc + u_tok > overlap_tokens:
+            break
+        if u_tok > overlap_tokens * 1.5 and picked:
+            break
+        picked.append(unit)
+        acc += u_tok
+        if acc >= overlap_tokens:
+            break
+    picked.reverse()
+    return picked
+
+
+def _fingerprint(text: str) -> str:
+    return re.sub(r"\W+", " ", str(text or "").lower()).strip()
+
+
+def _is_near_duplicate(candidate: str, seen_fps: list[str], threshold: float = 0.92) -> bool:
+    fp = _fingerprint(candidate)
+    if not fp:
+        return True
+    if fp in seen_fps:
+        return True
+    c_words = set(fp.split())
+    if len(c_words) < 8:
+        return False
+    for prev in seen_fps[-12:]:
+        p_words = set(prev.split())
+        if not p_words:
+            continue
+        inter = len(c_words & p_words)
+        union = len(c_words | p_words)
+        if union > 0 and (inter / union) >= threshold:
+            return True
+    return False
+
+
 def create_semantic_chunks(
     text: str,
     *,
@@ -60,13 +156,33 @@ def create_semantic_chunks(
     pages: list[dict[str, Any]] | None = None,
     figures: list[dict[str, Any]] | None = None,
     source: str = "",
-    max_characters: int = 1200,
-    overlap: int = 160,
+    max_characters: int | None = None,
+    overlap: int | None = None,
+    target_tokens: int = DEFAULT_TARGET_TOKENS,
+    overlap_tokens: int = DEFAULT_OVERLAP_TOKENS,
 ) -> list[dict[str, Any]]:
-    """Split extracted PDF pages into structure- and figure-aware retrieval chunks."""
+    """Split extracted PDF pages into structure-, table-, and token-aware chunks.
+
+    Default baseline: ``target_tokens=500``, ``overlap_tokens=100`` with sentence-
+    and paragraph-boundary overlap. Passing ``max_characters`` / ``overlap``
+    explicitly honors legacy character-budget callers.
+    """
+    use_char_budget = max_characters is not None
+    eff_max_chars = int(max_characters) if max_characters is not None else max(1800, int(target_tokens * 5.2))
+    eff_target_tokens = max(60, int(target_tokens)) if not use_char_budget else max(60, eff_max_chars // 5)
+    eff_overlap_tokens = (
+        max(0, int((overlap if overlap is not None else 160) // 5))
+        if use_char_budget
+        else max(0, min(int(overlap_tokens), eff_target_tokens // 2))
+    )
+
     figures_by_page: dict[int, list[dict[str, Any]]] = {}
     for figure in figures or []:
-        fig_pages = figure.get("pages") if isinstance(figure.get("pages"), list) and figure.get("pages") else [figure.get("page_number")]
+        fig_pages = (
+            figure.get("pages")
+            if isinstance(figure.get("pages"), list) and figure.get("pages")
+            else [figure.get("page_number")]
+        )
         for p in fig_pages:
             try:
                 page_num = int(p)
@@ -91,43 +207,130 @@ def create_semantic_chunks(
         return []
 
     total_length = max(sum(len(u["text"]) for u in page_units), 1)
+    doc_name = str(source or "")
 
     def estimate_page(offset: int) -> int | None:
         if not total_pages:
             return None
         return max(1, int((offset / total_length) * total_pages + 0.999999))
 
-    chunks: list[dict[str, Any]] = []
+    # Convert each page into structured units preserving Markdown tables and paragraphs.
+    stream: list[dict[str, Any]] = []
     cursor = 0
-    buffer = ""
-    buffer_start = 0
-    buffer_page = page_units[0]["page"]
+    for unit in page_units:
+        page_num = unit["page"]
+        paragraphs = re.split(r"\n{2,}", unit["text"])
+        for para in paragraphs:
+            raw_para = para.strip()
+            if not raw_para:
+                continue
+            # Check if paragraph is a Markdown table block.
+            if raw_para.startswith("|") and "\n|" in raw_para:
+                stream.append({
+                    "kind": "table",
+                    "text": raw_para,
+                    "page": page_num,
+                    "offset": cursor,
+                })
+                cursor += len(raw_para) + 2
+                continue
+
+            lines = [re.sub(r"[ \t]+", " ", ln).strip() for ln in raw_para.splitlines() if ln.strip()]
+            para_buf: list[str] = []
+
+            def emit_para_buf() -> None:
+                nonlocal cursor
+                if not para_buf:
+                    return
+                joined = " ".join(para_buf).strip()
+                para_buf.clear()
+                for sent in _split_sentences_safe(joined):
+                    stream.append({
+                        "kind": "sentence",
+                        "text": sent,
+                        "page": page_num,
+                        "offset": cursor,
+                    })
+                    cursor += len(sent) + 1
+
+            for line in lines:
+                heading = detect_heading(line)
+                if heading:
+                    emit_para_buf()
+                    stream.append({
+                        "kind": "heading",
+                        "heading": heading,
+                        "text": heading["text"],
+                        "page": page_num,
+                        "offset": cursor,
+                    })
+                    cursor += len(line) + 1
+                    continue
+                asset = detect_asset(line)
+                if asset:
+                    emit_para_buf()
+                    stream.append({
+                        "kind": "asset",
+                        "asset": asset,
+                        "text": line,
+                        "page": page_num,
+                        "offset": cursor,
+                    })
+                    cursor += len(line) + 1
+                    continue
+                para_buf.append(line)
+            emit_para_buf()
+        stream.append({"kind": "page_break", "page": page_num, "text": "", "offset": cursor})
+
+    chunks: list[dict[str, Any]] = []
+    seen_fps: list[str] = []
+
+    buf_units: list[str] = []
+    buf_pages: list[int] = []
+    buf_start = 0
+    buf_section = ""
+    buf_subsection = ""
+    buf_level: int | None = None
+    buf_asset: dict[str, str] | None = None
+    buf_has_table = False
     section = ""
-    section_level: int | None = None
     subsection = ""
-    buffer_section = ""
-    buffer_subsection = ""
-    buffer_level: int | None = None
-    buffer_asset: dict[str, str] | None = None
+    section_level: int | None = None
 
-    def reset_buffer(start_offset: int, page: int | None) -> None:
-        nonlocal buffer, buffer_start, buffer_page, buffer_section, buffer_subsection, buffer_level, buffer_asset
-        buffer = ""
-        buffer_start = start_offset
-        buffer_page = page
-        buffer_section = section
-        buffer_subsection = subsection
-        buffer_level = section_level
-        buffer_asset = None
+    def buf_text() -> str:
+        return "\n\n".join(u for u in buf_units if u.strip()).strip()
 
-    def flush() -> None:
-        body = buffer.strip()
+    def buf_tokens() -> int:
+        return _estimate_tokens(buf_text())
+
+    def reset_buf(start_offset: int, page: int | None) -> None:
+        nonlocal buf_units, buf_pages, buf_start, buf_section, buf_subsection, buf_level, buf_asset, buf_has_table
+        buf_units = []
+        buf_pages = [page] if page is not None else []
+        buf_start = start_offset
+        buf_section = section
+        buf_subsection = subsection
+        buf_level = section_level
+        buf_asset = None
+        buf_has_table = False
+
+    def flush(force_keep_heading: bool = False) -> None:
+        nonlocal chunks
+        body = buf_text()
         if not body:
             return
+        if _is_near_duplicate(body, seen_fps):
+            if not force_keep_heading:
+                return
+        seen_fps.append(_fingerprint(body))
+
         index = len(chunks)
         chunk_id = hashlib.sha1(f"{pdf_id}:{index}:{body}".encode("utf-8")).hexdigest()
-        page_number = buffer_page if buffer_page is not None else estimate_page(buffer_start)
-        page_figs = figures_by_page.get(int(page_number), []) if page_number else []
+        primary_page = buf_pages[0] if buf_pages else estimate_page(buf_start)
+        unique_pages = sorted({p for p in buf_pages if p is not None})
+        if primary_page is not None and not unique_pages:
+            unique_pages = [primary_page]
+        page_figs = figures_by_page.get(int(primary_page), []) if primary_page else []
         images_meta = [
             {
                 "image_id": fig.get("figure_id"),
@@ -141,92 +344,134 @@ def create_semantic_chunks(
             }
             for fig in page_figs
         ]
+        section_title = buf_subsection or buf_section or ""
+        content_type = "table" if buf_has_table else (buf_asset["kind"] if buf_asset else "text")
+        token_count = _estimate_tokens(body)
+
         chunks.append(
             {
                 "chunkId": chunk_id,
                 "index": index,
                 "text": body,
                 "metadata": {
+                    # Required standardized metadata fields
+                    "user_id": str(user_id),
+                    "pdf_id": str(pdf_id),
+                    "document_name": doc_name,
+                    "page_number": primary_page,
+                    "section_title": section_title,
+                    "chunk_id": chunk_id,
+                    "extracted_text": body,
+                    # Extended traceability
+                    "page_numbers_json": json.dumps(unique_pages),
+                    "subsection": buf_subsection or "",
+                    "parent_section": buf_section or "",
+                    "heading_level": buf_level,
+                    "content_type": content_type,
+                    # Backward-compatible aliases
                     "pdfId": str(pdf_id),
                     "userId": str(user_id),
-                    "pdf_id": str(pdf_id),
-                    "user_id": str(user_id),
-                    "charStart": buffer_start,
-                    "charEnd": buffer_start + len(body),
-                    "page": page_number,
-                    "page_number": page_number,
-                    "tokenCount": len(body.split()),
                     "document_id": str(pdf_id),
-                    "chunk_id": chunk_id,
-                    "section": buffer_section or "",
-                    "subsection": buffer_subsection or "",
-                    "parent_section": buffer_section or "",
-                    "heading_level": buffer_level,
-                    "content_type": buffer_asset["kind"] if buffer_asset else "text",
-                    "source": str(source or ""),
-                    "figure_id": buffer_asset["id"] if buffer_asset and buffer_asset["kind"] == "figure" else "",
-                    "table_id": buffer_asset["id"] if buffer_asset and buffer_asset["kind"] == "table" else "",
-                    "caption": buffer_asset["caption"] if buffer_asset else "",
+                    "source": doc_name,
+                    "section": buf_section or "",
+                    "page": primary_page,
+                    "charStart": buf_start,
+                    "charEnd": buf_start + len(body),
+                    "tokenCount": token_count,
+                    "figure_id": buf_asset["id"] if buf_asset and buf_asset["kind"] == "figure" else "",
+                    "table_id": buf_asset["id"] if buf_asset and buf_asset["kind"] == "table" else "",
+                    "caption": buf_asset["caption"] if buf_asset else "",
                     "images_json": json.dumps(images_meta),
                 },
             }
         )
 
-    for unit in page_units:
-        lines = unit["text"].split("\n")
-        started = False
-        if not buffer:
-            reset_buffer(cursor, unit["page"])
-        elif buffer_page is None:
-            buffer_page = unit["page"]
+    def exceeds_budget(candidate_text: str) -> bool:
+        if use_char_budget:
+            return len(candidate_text) > eff_max_chars
+        return _estimate_tokens(candidate_text) > eff_target_tokens
 
-        for raw_line in lines:
-            line = re.sub(r"\s+", " ", raw_line).strip()
-            line_len = len(raw_line) + 1
-            if not line:
-                cursor += line_len
-                continue
+    def add_page(p: int | None) -> None:
+        if p is not None and p not in buf_pages:
+            buf_pages.append(p)
 
-            heading = detect_heading(line)
-            if heading:
-                flush()
-                if heading["level"] <= 1:
-                    section = heading["text"]
-                    section_level = heading["level"]
-                    subsection = ""
+    # Walk structured stream.
+    for item in stream:
+        kind = item["kind"]
+        item_page = item.get("page")
+
+        if kind == "page_break":
+            # Only flush at page boundary when the buffer already holds substantial content
+            # (>= 65% of budget), so definitions/examples spanning pages stay together.
+            if buf_units:
+                if use_char_budget:
+                    should_flush = len(buf_text()) >= int(eff_max_chars * 0.65)
                 else:
-                    subsection = heading["text"]
-                    if not section:
-                        section_level = heading["level"]
-                reset_buffer(cursor, unit["page"])
-                buffer = heading["text"]
-                started = True
-                cursor += line_len
-                continue
-
-            asset = detect_asset(line)
-            if asset and not buffer_asset:
-                buffer_asset = asset
-
-            pieces = _SENTENCE_PATTERN.findall(line) or [line]
-            for piece in pieces:
-                sentence = piece.strip()
-                if not sentence:
-                    continue
-                candidate = f"{buffer} {sentence}" if buffer else sentence
-                if buffer and len(candidate) > max_characters:
+                    should_flush = buf_tokens() >= int(eff_target_tokens * 0.65)
+                if should_flush:
                     flush()
-                    tail = buffer[max(0, len(buffer) - overlap):]
-                    reset_buffer(max(0, cursor - len(tail)), unit["page"])
-                    buffer = f"{tail} {sentence}".strip()
-                else:
-                    buffer = candidate
-                started = True
-            cursor += line_len
+                    reset_buf(item["offset"], None)
+            continue
 
-        if started or buffer.strip():
+        if kind == "heading":
+            heading = item["heading"]
+            current_body_tokens = buf_tokens()
+            # Flush previous section only if it has meaningful body content (not an orphan heading).
+            if buf_units and current_body_tokens >= (20 if heading["level"] <= 1 else 60):
+                flush()
+                reset_buf(item["offset"], item_page)
+            elif not buf_units:
+                reset_buf(item["offset"], item_page)
+
+            if heading["level"] <= 1:
+                section = heading["text"]
+                section_level = heading["level"]
+                subsection = ""
+            else:
+                subsection = heading["text"]
+                if not section:
+                    section_level = heading["level"]
+            if not buf_section:
+                buf_section = section
+            buf_subsection = subsection
+            buf_level = section_level
+            buf_units.append(heading["text"])
+            add_page(item_page)
+            continue
+
+        if kind == "asset":
+            if not buf_asset:
+                buf_asset = item["asset"]
+            if not buf_units:
+                reset_buf(item["offset"], item_page)
+            buf_units.append(item["text"])
+            add_page(item_page)
+            continue
+
+        piece = item["text"].strip()
+        if not piece:
+            continue
+
+        if not buf_units:
+            reset_buf(item["offset"], item_page)
+
+        candidate = (buf_text() + "\n\n" + piece).strip() if buf_units else piece
+        if buf_units and exceeds_budget(candidate):
+            prev_units = list(buf_units)
             flush()
-            reset_buffer(cursor, None)
+            overlap_units = _build_sentence_overlap(prev_units, eff_overlap_tokens)
+            # If the table itself is new, attach only preceding context if compact.
+            if kind == "table":
+                overlap_units = overlap_units[-1:] if overlap_units else []
+            reset_buf(item["offset"], item_page)
+            buf_units.extend(overlap_units)
+            # Ensure even with overlap we still make forward progress.
+            if buf_units and exceeds_budget((buf_text() + "\n\n" + piece).strip()):
+                buf_units = []
+        buf_units.append(piece)
+        if kind == "table":
+            buf_has_table = True
+        add_page(item_page)
 
     flush()
 
@@ -240,7 +485,7 @@ def create_semantic_chunks(
 def analyze_document(text: str) -> dict[str, Any]:
     """Compute lightweight structural analysis & concept graph metadata."""
     normalized = re.sub(r"\s+", " ", str(text or "")).strip()
-    sentences = [s.strip() for s in _SENTENCE_PATTERN.findall(normalized) if s.strip()]
+    sentences = [s.strip() for s in _LEGACY_SENTENCE_PATTERN.findall(normalized) if s.strip()]
     lines = [ln.strip() for ln in str(text or "").splitlines() if ln.strip()]
 
     chapters = [

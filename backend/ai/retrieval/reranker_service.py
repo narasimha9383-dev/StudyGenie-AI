@@ -60,10 +60,15 @@ class RerankerService:
 
         pairs = [(query, item["content"]) for item in items]
 
-        scores = self._get_model().predict(pairs)
+        scores = self._get_model().predict(pairs, batch_size=min(16, max(1, len(pairs))))
+
+        import math
 
         for item, score in zip(items, scores):
-            item["rerank_score"] = round(float(score), 6)
+            raw = float(score)
+            item["rerank_score"] = round(raw, 6)
+            clamped = max(-60.0, min(60.0, raw))
+            item["rerank_confidence"] = round(1.0 / (1.0 + math.exp(-clamped)), 6)
 
         items.sort(key=lambda item: item["rerank_score"], reverse=True)
 

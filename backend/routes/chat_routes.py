@@ -91,6 +91,20 @@ def chat():
     normalized_provider = provider_raw if provider_raw in SUPPORTED_PROVIDERS else None
 
     requested_pdf_id = str(body.get("pdfId") or "").strip() or None
+    raw_pdf_ids = body.get("pdfIds")
+    authorized_pdf_ids: list[str] | None = None
+    if isinstance(raw_pdf_ids, list) and raw_pdf_ids:
+        oids = []
+        for raw_pid in raw_pdf_ids[:10]:
+            try:
+                oids.append(to_object_id(str(raw_pid).strip(), "pdf id"))
+            except Exception:
+                continue
+        if oids:
+            owned = list(get_db().pdfs.find({"_id": {"$in": oids}, "user": g.user_oid}, {"_id": 1}))
+            authorized_pdf_ids = [str(doc["_id"]) for doc in owned]
+            if not authorized_pdf_ids:
+                return jsonify({"success": False, "message": "No authorized PDFs matched pdfIds."}), 403
 
     norm_q = re.sub(r"[!.?,]+$", "", question.strip().lower())
     if re.match(
@@ -133,6 +147,7 @@ def chat():
         question=question.strip(),
         user_id=g.user_id,
         pdf_id=requested_pdf_id,
+        pdf_ids=authorized_pdf_ids,
         question_type=normalized_type,
         llm_provider=normalized_provider,
         conversation_history=history,
@@ -162,6 +177,8 @@ def chat():
             "sources": result.get("sources") or [],
             "is_from_pdf": result.get("is_from_pdf") is True,
             "confidence": result.get("confidence"),
+            "grounding_score": result.get("grounding_score"),
+            "coverage_report": result.get("coverage_report"),
             "pdfId": result.get("pdfId"),
             "retrievalMethod": result.get("retrievalMethod") or "unknown",
             "questionType": result.get("questionType"),

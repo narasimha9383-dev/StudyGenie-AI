@@ -147,14 +147,35 @@ class VectorStoreService:
     # Collection
 
     def _get_or_create_collection(self) -> Any:
-        """
-        Get the existing collection or create it.
-        """
-
-        return self.client.get_or_create_collection(
+        """Get the existing collection or create it with embedding model provenance."""
+        configured_model = os.getenv("EMBEDDING_MODEL", "sentence-transformers/all-MiniLM-L6-v2").strip()
+        configured_dim = int(VectorStoreConfig.VECTOR_DIMENSION)
+        collection = self.client.get_or_create_collection(
             name=VectorStoreConfig.COLLECTION_NAME,
-            metadata={"hnsw:space": "cosine", "description": ("StudyGenie AI knowledge base")},
+            metadata={
+                "hnsw:space": "cosine",
+                "description": "StudyGenie AI knowledge base",
+                "embedding_model": configured_model,
+                "embedding_dimension": configured_dim,
+            },
         )
+        # Fail closed instead of silently mixing incompatible embedding spaces.
+        col_meta = getattr(collection, "metadata", None) or {}
+        stored_model = str(col_meta.get("embedding_model") or "").strip()
+        stored_dim = col_meta.get("embedding_dimension")
+        if (stored_model and stored_model != configured_model) or (stored_dim is not None and int(stored_dim) != configured_dim):
+            try:
+                count = int(collection.count())
+            except Exception:
+                count = 0
+            if count > 0:
+                raise VectorStoreError(
+                    f"Embedding model mismatch on collection '{VectorStoreConfig.COLLECTION_NAME}': "
+                    f"stored=({stored_model or 'unknown'}, dim={stored_dim}) vs "
+                    f"configured=({configured_model}, dim={configured_dim}). "
+                    "Re-index documents or point CHROMA_COLLECTION_NAME to a fresh collection."
+                )
+        return collection
 
     # ID generation
 
