@@ -1,6 +1,6 @@
 import { useContext } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { BarChart3, BookOpen, Bot, Brain, CalendarDays, FileUp, GraduationCap, Layers3, Mail, Settings, Trophy, UserRound, X } from "lucide-react";
+import { BarChart3, BookOpen, Bot, Brain, CalendarDays, FileUp, GraduationCap, Layers3, Settings, Trophy, UserRound, X } from "lucide-react";
 import { AuthContext } from "../../context/AuthContext";
 
 const navItems = [
@@ -22,7 +22,7 @@ export default function Sidebar({ open = false, onClose = () => {} }) {
   const navigate = useNavigate();
   const location = useLocation();
   const { logout, user } = useContext(AuthContext);
-  const items = user?.role === "admin" ? [...navItems, ["Email Providers", "/admin/email", Mail]] : navItems;
+  const items = navItems;
   const go = (to) => {
     navigate(to);
     onClose();
