@@ -1,4 +1,4 @@
-"""Notifications API routes (/api/notifications)."""
+"""Notifications & real-time FCM push API routes (/api/notifications)."""
 
 from __future__ import annotations
 
@@ -7,9 +7,9 @@ import secrets
 
 from flask import Blueprint, g, jsonify, request
 
-from core.auth import require_auth
+from core.auth import is_admin_user, require_auth
 from core.db import serialize_doc
-from services import notification_service
+from services import notification_service, push_service
 
 notification_bp = Blueprint("notifications", __name__, url_prefix="/api/notifications")
 
@@ -37,6 +37,13 @@ def list_notifications():
 @require_auth
 def unread_count():
     result = notification_service.get_unread_count(g.user_oid)
+    return jsonify({"success": True, **serialize_doc(result)}), 200
+
+
+@notification_bp.get("/status")
+@require_auth
+def push_status():
+    result = notification_service.get_push_status(g.user_oid, is_admin=is_admin_user(g.user))
     return jsonify({"success": True, **serialize_doc(result)}), 200
 
 
@@ -69,7 +76,30 @@ def update_preferences():
     return jsonify({"success": True, "preferences": prefs}), 200
 
 
+@notification_bp.post("/devices/register")
+@require_auth
+def register_device():
+    body = request.get_json(silent=True) or {}
+    device = push_service.register_device(g.user_oid, body)
+    return jsonify({"success": True, "device": serialize_doc(device)}), 201
+
+
+@notification_bp.get("/devices")
+@require_auth
+def list_devices():
+    devices = push_service.list_devices(g.user_oid)
+    return jsonify({"success": True, "devices": serialize_doc(devices)}), 200
+
+
+@notification_bp.delete("/devices/<device_id>")
+@require_auth
+def remove_device(device_id: str):
+    result = push_service.remove_device(g.user_oid, device_id)
+    return jsonify({"success": True, **result}), 200
+
+
 @notification_bp.post("/test-reminder")
+@notification_bp.post("/test-push")
 @require_auth
 def test_reminder():
     notif = notification_service.send_test_focus_reminder(g.user_oid)
@@ -78,7 +108,7 @@ def test_reminder():
 
 @notification_bp.route("/cron/study-reminders", methods=["GET", "POST"])
 def cron_study_reminders():
-    """Optional scheduled endpoint for external/Vercel cron jobs (6 AM, 12 AM, 6 PM IST)."""
+    """Protected scheduled endpoint for external cron / GitHub Actions / backend worker."""
     expected = os.getenv("CRON_SECRET", "").strip()
     if expected:
         auth_header = str(request.headers.get("Authorization") or "")
@@ -87,5 +117,5 @@ def cron_study_reminders():
             return jsonify({"success": False, "message": "Unauthorized"}), 401
     elif os.getenv("VERCEL") or os.getenv("FLASK_ENV") == "production":
         return jsonify({"success": False, "message": "CRON_SECRET is not configured."}), 403
-    result = notification_service.dispatch_due_study_reminders_all_users()
+    result = notification_service.dispatch_due_study_reminders_all_users(source="cron")
     return jsonify({"success": True, **result}), 200

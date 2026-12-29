@@ -187,21 +187,21 @@ def require_admin(fn: Callable[..., Any]) -> Callable[..., Any]:
     return wrapper
 
 
-def get_firebase_auth():
-    """Initialize Firebase Admin Auth lazily from environment configuration."""
+def get_firebase_app():
+    """Initialize and return the shared Firebase Admin app lazily from env vars."""
     global _firebase_app
     try:
         import firebase_admin
-        from firebase_admin import auth as fb_auth, credentials
+        from firebase_admin import credentials
     except Exception:
         return None
 
     if _firebase_app is not None:
-        return fb_auth
+        return _firebase_app
 
     if firebase_admin._apps:
         _firebase_app = firebase_admin.get_app()
-        return fb_auth
+        return _firebase_app
 
     service_account_json = os.getenv("FIREBASE_SERVICE_ACCOUNT_JSON", "").strip()
     project_id = os.getenv("FIREBASE_PROJECT_ID", "").strip()
@@ -225,6 +225,28 @@ def get_firebase_auth():
                 }
             )
         _firebase_app = firebase_admin.initialize_app(cred)
+        return _firebase_app
+    except Exception:
+        return None
+
+
+def get_firebase_auth():
+    """Initialize Firebase Admin Auth lazily from environment configuration."""
+    if get_firebase_app() is None:
+        return None
+    try:
+        from firebase_admin import auth as fb_auth
         return fb_auth
+    except Exception:
+        return None
+
+
+def get_firebase_messaging():
+    """Initialize Firebase Cloud Messaging lazily from environment configuration."""
+    if get_firebase_app() is None:
+        return None
+    try:
+        from firebase_admin import messaging as fb_messaging
+        return fb_messaging
     except Exception:
         return None

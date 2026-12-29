@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  AlertTriangle,
   ArrowRight,
   Bell,
   BellRing,
@@ -8,17 +9,31 @@ import {
   Clock3,
   FileCheck2,
   Flame,
+  Globe,
   RefreshCw,
+  Smartphone,
   Trash2,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import api from "../api/axios";
+import {
+  getLocalTimezone,
+  getPushSupportInfo,
+  registerPushToken,
+} from "../firebase/messaging";
 
 const FILTERS = [
   ["all", "All"],
   ["unread", "Unread"],
   ["material_ready", "Materials"],
   ["focus_reminder", "Focus Reminders"],
+];
+
+const DEFAULT_SLOTS = [
+  { code: "06", label: "6:00 AM", description: "Morning motivation" },
+  { code: "12", label: "12:00 PM", description: "Afternoon motivation" },
+  { code: "15", label: "3:00 PM", description: "Afternoon productivity" },
+  { code: "18", label: "6:00 PM", description: "Evening study & revision" },
 ];
 
 const formatTimeAgo = (iso) => {
@@ -32,20 +47,51 @@ const formatTimeAgo = (iso) => {
   return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 };
 
+const statusBadge = (status) => {
+  switch (status) {
+    case "sent":
+      return { text: "Push sent", cls: "border-[#39ff14]/35 bg-[#39ff14]/10 text-[#65ff45]" };
+    case "partial":
+      return { text: "Partially delivered", cls: "border-amber-400/35 bg-amber-400/10 text-amber-200" };
+    case "failed":
+      return { text: "Push failed", cls: "border-red-400/35 bg-red-500/10 text-red-200" };
+    case "unconfigured":
+      return { text: "In-app (server push key unset)", cls: "border-amber-400/25 bg-amber-400/10 text-amber-200" };
+    case "no_devices":
+      return { text: "In-app (no device registered)", cls: "border-white/10 bg-white/[.04] text-zinc-400" };
+    default:
+      return { text: "In-app", cls: "border-white/10 bg-white/[.04] text-zinc-400" };
+  }
+};
+
 const emitRefresh = () => window.dispatchEvent(new Event("sg-notifications-updated"));
 
 export default function Notifications() {
   const [items, setItems] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
-  const [prefs, setPrefs] = useState({ dailyReminders: true, materialReady: true });
+  const [devices, setDevices] = useState([]);
+  const [pushConfigured, setPushConfigured] = useState(true);
+  const [schedule, setSchedule] = useState(DEFAULT_SLOTS);
+  const [timezones, setTimezones] = useState(["Asia/Kolkata", "UTC"]);
+  const [sloganCount, setSloganCount] = useState(128);
+  const [prefs, setPrefs] = useState({
+    dailyReminders: true,
+    materialReady: true,
+    timezone: "Asia/Kolkata",
+    slots: { "06": true, "12": true, "15": true, "18": true },
+  });
+  const [support, setSupport] = useState({
+    permission: "default",
+    messagingSupported: true,
+    vapidConfigured: true,
+    needsIOSInstall: false,
+  });
   const [filter, setFilter] = useState("all");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [enablingPush, setEnablingPush] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [browserPerm, setBrowserPerm] = useState(
-    typeof window !== "undefined" && "Notification" in window ? Notification.permission : "unsupported"
-  );
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -54,10 +100,36 @@ export default function Notifications() {
       const params = {};
       if (filter === "unread") params.unread = "true";
       if (filter === "material_ready" || filter === "focus_reminder") params.type = filter;
-      const { data } = await api.get("/notifications", { params });
+      const [{ data }, sup] = await Promise.all([
+        api.get("/notifications", { params }),
+        getPushSupportInfo(),
+      ]);
       setItems(data.notifications || []);
       setUnreadCount(Number(data.unreadCount || 0));
-      if (data.preferences) setPrefs(data.preferences);
+      setDevices(data.devices || []);
+      if (typeof data.pushConfigured === "boolean") setPushConfigured(data.pushConfigured);
+      if (Array.isArray(data.schedule) && data.schedule.length) setSchedule(data.schedule);
+      if (Array.isArray(data.availableTimezones) && data.availableTimezones.length) {
+        const detected = getLocalTimezone();
+        const merged = Array.from(new Set([data.preferences?.timezone || "Asia/Kolkata", detected, ...data.availableTimezones]));
+        setTimezones(merged);
+      }
+      if (data.sloganCount) setSloganCount(Number(data.sloganCount));
+      if (data.preferences) {
+        setPrefs({
+          dailyReminders: data.preferences.dailyReminders !== false,
+          materialReady: data.preferences.materialReady !== false,
+          timezone: data.preferences.timezone || "Asia/Kolkata",
+          slots: {
+            "06": true,
+            "12": true,
+            "15": true,
+            "18": true,
+            ...(data.preferences.slots || {}),
+          },
+        });
+      }
+      setSupport(sup);
       emitRefresh();
     } catch (requestError) {
       setError(requestError.response?.data?.message || "Unable to load notifications.");
@@ -70,13 +142,60 @@ export default function Notifications() {
     load();
   }, [load]);
 
+  const enablePush = async () => {
+    setEnablingPush(true);
+    setError("");
+    setNotice("");
+    try {
+      const { device } = await registerPushToken({ requestPermission: true });
+      setDevices((prev) => {
+        const filtered = prev.filter((item) => item.id !== device.id);
+        return [device, ...filtered];
+      });
+      const sup = await getPushSupportInfo();
+      setSupport(sup);
+      setNotice(`Background push enabled on ${device.deviceLabel}! You'll get reminders even when StudyGenie is closed.`);
+    } catch (pushError) {
+      setError(pushError.response?.data?.message || pushError.message || "Could not enable push notifications.");
+    } finally {
+      setEnablingPush(false);
+    }
+  };
+
+  const removeDevice = async (deviceId) => {
+    try {
+      await api.delete(`/notifications/devices/${deviceId}`);
+      setDevices((prev) => prev.filter((item) => item.id !== deviceId));
+      setNotice("Device removed from push notifications.");
+    } catch (requestError) {
+      setError(requestError.response?.data?.message || "Could not remove device.");
+    }
+  };
+
+  const savePrefs = async (nextPartial) => {
+    const previous = prefs;
+    const optimistic = {
+      ...prefs,
+      ...nextPartial,
+      slots: nextPartial.slots ? { ...prefs.slots, ...nextPartial.slots } : prefs.slots,
+    };
+    setPrefs(optimistic);
+    setError("");
+    try {
+      const { data } = await api.put("/notifications/preferences", nextPartial);
+      if (data.preferences) setPrefs(data.preferences);
+      setNotice("Notification preferences saved.");
+    } catch (requestError) {
+      setPrefs(previous);
+      setError(requestError.response?.data?.message || "Could not save preferences.");
+    }
+  };
+
   const markRead = async (notif) => {
     if (notif.isRead) return;
     try {
       await api.put(`/notifications/${notif._id}/read`);
-      setItems((prev) =>
-        prev.map((item) => (item._id === notif._id ? { ...item, isRead: true } : item))
-      );
+      setItems((prev) => prev.map((item) => (item._id === notif._id ? { ...item, isRead: true } : item)));
       setUnreadCount((c) => Math.max(0, c - 1));
       emitRefresh();
     } catch (requestError) {
@@ -110,54 +229,30 @@ export default function Notifications() {
     }
   };
 
-  const togglePref = async (key) => {
-    const next = { ...prefs, [key]: !prefs[key] };
-    setPrefs(next);
-    try {
-      const { data } = await api.put("/notifications/preferences", { [key]: next[key] });
-      if (data.preferences) setPrefs(data.preferences);
-      setNotice("Notification preferences saved.");
-    } catch (requestError) {
-      setPrefs(prefs);
-      setError(requestError.response?.data?.message || "Could not save preferences.");
-    }
-  };
-
-  const enableBrowserAlerts = async () => {
-    if (typeof window === "undefined" || !("Notification" in window)) return;
-    try {
-      const permission = await Notification.requestPermission();
-      setBrowserPerm(permission);
-      if (permission === "granted") {
-        new Notification("StudyGenie AI", {
-          body: "Alerts enabled! You'll get material-ready and focus reminders (6 AM, 12 AM, 6 PM IST).",
-          icon: "/icon-192x192.png",
-        });
-      }
-    } catch {
-      setBrowserPerm("denied");
-    }
-  };
-
   const sendTest = async () => {
     setBusy(true);
+    setError("");
     setNotice("");
     try {
-      const { data } = await api.post("/notifications/test-reminder");
-      if (data.notification) {
-        setItems((prev) => [data.notification, ...prev]);
+      const { data } = await api.post("/notifications/test-push");
+      const notif = data.notification;
+      if (notif) {
+        setItems((prev) => [notif, ...prev]);
         setUnreadCount((c) => c + 1);
         emitRefresh();
-        if (browserPerm === "granted" && "Notification" in window) {
-          new Notification(data.notification.title, {
-            body: data.notification.message,
-            icon: "/icon-192x192.png",
-          });
+        const status = notif.deliveryStatus;
+        if (status === "sent" || status === "partial") {
+          setNotice("Real push notification sent to your device! Check your phone/desktop notification tray.");
+        } else if (status === "no_devices") {
+          setNotice("Saved in-app! Tap 'Enable Background Push' above to receive it on your phone even when closed.");
+        } else if (status === "unconfigured") {
+          setNotice("Saved in-app! Add FIREBASE_SERVICE_ACCOUNT_JSON on the backend to enable live FCM delivery.");
+        } else {
+          setNotice("Test reminder saved in-app (push delivery reported a temporary error).");
         }
       }
-      setNotice("Test Focus on Study reminder created!");
     } catch (requestError) {
-      setError(requestError.response?.data?.message || "Could not send test reminder.");
+      setError(requestError.response?.data?.message || "Could not send test push notification.");
     } finally {
       setBusy(false);
     }
@@ -167,15 +262,14 @@ export default function Notifications() {
 
   return (
     <section className="mx-auto max-w-4xl space-y-6 pb-10">
-      {/* Header */}
       <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-[.22em] text-[#65ff45]">Alerts &amp; Focus Schedule</p>
+          <p className="text-xs font-semibold uppercase tracking-[.22em] text-[#65ff45]">Real-Time Background Push</p>
           <h1 className="mt-2 flex items-center gap-3 text-3xl font-bold text-white">
             <Bell className="text-[#65ff45]" /> NOTIFICATIONS
           </h1>
           <p className="mt-1.5 text-sm text-zinc-400">
-            Instant alerts when your study materials are prepared, plus daily focus reminders at 6:00 AM, 12:00 AM, and 6:00 PM IST.
+            Get real mobile alerts like WhatsApp &amp; YouTube even when the site is closed — plus {sloganCount}+ rotating study buddy slogans.
           </p>
         </div>
 
@@ -199,50 +293,136 @@ export default function Notifications() {
       {error && (
         <div role="alert" className="flex items-center justify-between gap-3 rounded-xl border border-red-400/30 bg-red-500/10 p-4 text-sm text-red-200">
           <span>{error}</span>
-          <button type="button" onClick={load} className="inline-flex items-center gap-1.5 rounded-lg border border-red-300/30 px-3 py-1.5 text-xs">
+          <button type="button" onClick={load} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-red-300/30 px-3 py-1.5 text-xs">
             <RefreshCw size={13} /> Retry
           </button>
         </div>
       )}
       {notice && (
-        <p role="status" className="rounded-xl border border-[#39ff14]/30 bg-[#39ff14]/10 px-4 py-3 text-xs text-[#b8ffad]">
+        <p role="status" className="rounded-xl border border-[#39ff14]/30 bg-[#39ff14]/10 px-4 py-3 text-xs leading-5 text-[#b8ffad]">
           {notice}
         </p>
       )}
 
-      {/* Daily Focus Reminder Schedule Card */}
-      <section className="rounded-2xl border border-[#39ff14]/25 bg-[radial-gradient(circle_at_95%_0%,rgba(57,255,20,.12),transparent_42%),#0d1110] p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2 text-[#65ff45]">
-            <Clock3 size={18} />
-            <h2 className="text-sm font-semibold uppercase tracking-[.16em]">Daily Focus Schedule (IST)</h2>
+      {/* Real Device Push Activation Card */}
+      <section className="rounded-2xl border border-[#39ff14]/35 bg-[radial-gradient(circle_at_95%_0%,rgba(57,255,20,.14),transparent_42%),#0d1110] p-5 sm:p-6">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <div className="flex items-center gap-2 text-[#65ff45]">
+              <BellRing size={18} />
+              <h2 className="text-sm font-semibold uppercase tracking-[.16em]">Phone &amp; Desktop Push Alerts</h2>
+            </div>
+            <p className="mt-2 max-w-xl text-xs leading-5 text-zinc-300">
+              Allow StudyGenie AI to send gentle study reminders at <b>6 AM, 12 PM, 3 PM &amp; 6 PM</b> and instant alerts when your PDFs, notes, quizzes, or flashcards finish — even while you watch YouTube or close Chrome.
+            </p>
           </div>
-          <div className="flex flex-wrap gap-2 text-[11px] font-semibold">
-            {["6:00 AM", "12:00 AM", "6:00 PM"].map((slot) => (
-              <span
-                key={slot}
-                className={`rounded-full border px-2.5 py-1 ${
-                  prefs.dailyReminders
-                    ? "border-[#39ff14]/40 bg-[#39ff14]/10 text-[#65ff45]"
-                    : "border-white/10 bg-white/[.03] text-zinc-500"
-                }`}
-              >
-                {slot}
-              </span>
-            ))}
+          <div className="flex shrink-0 flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={enablingPush}
+              onClick={enablePush}
+              className="inline-flex items-center gap-2 rounded-xl bg-[#39ff14] px-4 py-2.5 text-xs font-bold text-[#071006] transition hover:brightness-110 disabled:opacity-60"
+            >
+              {enablingPush ? <RefreshCw size={14} className="animate-spin" /> : <BellRing size={14} />}
+              {support.permission === "granted" && devices.length > 0 ? "Refresh This Device" : "Enable Background Push"}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={sendTest}
+              className="inline-flex items-center gap-2 rounded-xl border border-white/15 px-3.5 py-2.5 text-xs font-medium text-zinc-200 transition hover:border-[#39ff14]/45 hover:text-[#65ff45] disabled:opacity-50"
+            >
+              <Flame size={14} className="text-[#65ff45]" /> Send Test Push
+            </button>
           </div>
         </div>
 
-        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+        {/* Helpful setup guidance when needed */}
+        {support.needsIOSInstall && (
+          <p className="mt-3 flex items-start gap-2 rounded-xl border border-sky-400/25 bg-sky-400/10 p-3 text-xs text-sky-100">
+            <Smartphone size={15} className="mt-0.5 shrink-0" />
+            <span>
+              <b>iPhone / iPad step:</b> Tap <b>Share</b> → <b>Add to Home Screen</b>, open StudyGenie AI from your Home Screen icon, then tap <b>Enable Background Push</b>.
+            </span>
+          </p>
+        )}
+        {(!pushConfigured || !support.vapidConfigured) && (
+          <div className="mt-3 flex items-start gap-2 rounded-xl border border-amber-400/25 bg-amber-400/10 p-3 text-xs leading-5 text-amber-100">
+            <AlertTriangle size={15} className="mt-0.5 shrink-0 text-amber-300" />
+            <span>
+              {!support.vapidConfigured && "Add VITE_FIREBASE_VAPID_KEY in Vercel Environment Variables (Firebase → Project Settings → Cloud Messaging → Web Push certificates). "}
+              {!pushConfigured && "Add FIREBASE_SERVICE_ACCOUNT_JSON on your backend so Firebase Admin can dispatch real device pushes."}
+            </span>
+          </div>
+        )}
+
+        {/* Registered Devices */}
+        {devices.length > 0 && (
+          <div className="mt-4 border-t border-white/10 pt-4">
+            <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+              Registered Devices ({devices.length})
+            </p>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {devices.map((device) => (
+                <div key={device.id} className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/30 px-3 py-2.5 text-xs">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <Smartphone size={15} className="shrink-0 text-[#65ff45]" />
+                    <div className="min-w-0">
+                      <p className="truncate font-medium text-white">{device.deviceLabel}</p>
+                      <p className="truncate text-[10px] text-zinc-500">
+                        {device.timezone} · {device.tokenPreview}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => removeDevice(device.id)}
+                    aria-label={`Remove ${device.deviceLabel}`}
+                    className="rounded-lg p-1.5 text-zinc-500 transition hover:bg-red-500/10 hover:text-red-300"
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* Daily Schedule & Preferences */}
+      <section className="rounded-2xl border border-white/10 bg-[#0d1110] p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-[#65ff45]">
+            <Clock3 size={18} />
+            <h2 className="text-sm font-semibold uppercase tracking-[.16em]">Daily Reminder Times</h2>
+          </div>
+          <label className="inline-flex items-center gap-2 text-xs text-zinc-300">
+            <Globe size={14} className="text-[#65ff45]" />
+            <select
+              value={prefs.timezone}
+              onChange={(e) => savePrefs({ timezone: e.target.value })}
+              aria-label="Notification timezone"
+              className="rounded-lg border border-white/10 bg-black/40 px-2.5 py-1.5 text-xs text-white outline-none focus:border-[#39ff14]/50"
+            >
+              {timezones.map((tz) => (
+                <option key={tz} value={tz}>
+                  {tz}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2">
           <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-white/10 bg-black/30 p-3.5">
             <div>
-              <p className="text-sm font-medium text-white">Daily Focus Reminders</p>
-              <p className="text-xs text-zinc-400">6:00 AM, 12:00 AM &amp; 6:00 PM IST</p>
+              <p className="text-sm font-medium text-white">Daily Study Reminders</p>
+              <p className="text-xs text-zinc-400">Master toggle for all 4 daily slots</p>
             </div>
             <input
               type="checkbox"
-              checked={Boolean(prefs.dailyReminders)}
-              onChange={() => togglePref("dailyReminders")}
+              checked={prefs.dailyReminders}
+              onChange={() => savePrefs({ dailyReminders: !prefs.dailyReminders })}
               className="h-4 w-4 accent-[#39ff14]"
             />
           </label>
@@ -253,36 +433,36 @@ export default function Notifications() {
             </div>
             <input
               type="checkbox"
-              checked={Boolean(prefs.materialReady)}
-              onChange={() => togglePref("materialReady")}
+              checked={prefs.materialReady}
+              onChange={() => savePrefs({ materialReady: !prefs.materialReady })}
               className="h-4 w-4 accent-[#39ff14]"
             />
           </label>
         </div>
 
-        <div className="mt-4 flex flex-wrap gap-2">
-          {browserPerm !== "unsupported" && browserPerm !== "granted" && (
-            <button
-              type="button"
-              onClick={enableBrowserAlerts}
-              className="inline-flex items-center gap-2 rounded-xl bg-[#39ff14] px-4 py-2 text-xs font-bold text-[#071006]"
-            >
-              <BellRing size={14} /> Enable Phone / Browser Alerts
-            </button>
-          )}
-          {browserPerm === "granted" && (
-            <span className="inline-flex items-center gap-1.5 rounded-xl border border-[#39ff14]/30 bg-[#39ff14]/10 px-3 py-2 text-xs font-medium text-[#65ff45]">
-              <Check size={14} /> Browser alerts enabled
-            </span>
-          )}
-          <button
-            type="button"
-            disabled={busy}
-            onClick={sendTest}
-            className="inline-flex items-center gap-2 rounded-xl border border-white/15 px-3.5 py-2 text-xs font-medium text-zinc-200 transition hover:border-[#39ff14]/45 hover:text-[#65ff45] disabled:opacity-50"
-          >
-            <Flame size={14} className="text-[#65ff45]" /> Send test reminder
-          </button>
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+          {schedule.map((slot) => {
+            const enabled = prefs.dailyReminders && prefs.slots?.[slot.code] !== false;
+            return (
+              <button
+                key={slot.code}
+                type="button"
+                disabled={!prefs.dailyReminders}
+                onClick={() => savePrefs({ slots: { [slot.code]: !(prefs.slots?.[slot.code] !== false) } })}
+                className={`rounded-xl border p-3 text-left transition disabled:opacity-40 ${
+                  enabled
+                    ? "border-[#39ff14]/45 bg-[#39ff14]/10 text-white"
+                    : "border-white/10 bg-black/25 text-zinc-500"
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className={`text-sm font-bold ${enabled ? "text-[#65ff45]" : "text-zinc-400"}`}>{slot.label}</span>
+                  <span className={`h-2.5 w-2.5 rounded-full ${enabled ? "bg-[#39ff14]" : "bg-zinc-700"}`} />
+                </div>
+                <p className="mt-1 text-[11px] leading-4 text-zinc-400">{slot.description}</p>
+              </button>
+            );
+          })}
         </div>
       </section>
 
@@ -312,7 +492,7 @@ export default function Notifications() {
         </button>
       </div>
 
-      {/* Notification List */}
+      {/* History List */}
       {loading ? (
         <div className="space-y-3">
           {[0, 1, 2].map((n) => (
@@ -324,6 +504,7 @@ export default function Notifications() {
           {items.map((notif) => {
             const isMaterial = notif.type === "material_ready";
             const Icon = isMaterial ? FileCheck2 : Flame;
+            const badge = statusBadge(notif.deliveryStatus);
             return (
               <article
                 key={notif._id}
@@ -354,6 +535,9 @@ export default function Notifications() {
                     <p className="mt-1 text-xs leading-5 text-zinc-300">{notif.message}</p>
 
                     <div className="mt-3 flex flex-wrap items-center gap-2">
+                      <span className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${badge.cls}`}>
+                        {badge.text}
+                      </span>
                       {notif.route && (
                         <Link
                           to={notif.route}
@@ -361,7 +545,7 @@ export default function Notifications() {
                             e.stopPropagation();
                             markRead(notif);
                           }}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-[#39ff14]/45 hover:text-[#65ff45]"
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 px-3 py-1 text-xs font-medium text-zinc-200 transition hover:border-[#39ff14]/45 hover:text-[#65ff45]"
                         >
                           Open <ArrowRight size={12} />
                         </Link>
@@ -373,7 +557,7 @@ export default function Notifications() {
                             e.stopPropagation();
                             markRead(notif);
                           }}
-                          className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs text-zinc-400 hover:text-[#65ff45]"
+                          className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-zinc-400 hover:text-[#65ff45]"
                         >
                           <Check size={12} /> Mark read
                         </button>
@@ -402,7 +586,7 @@ export default function Notifications() {
           <Bell className="mx-auto text-[#65ff45]" size={32} />
           <h2 className="mt-4 text-lg font-semibold text-white">No notifications here yet</h2>
           <p className="mx-auto mt-2 max-w-md text-xs leading-5 text-zinc-400">
-            Upload a PDF or generate Notes/Quiz to get a material-ready alert, or tap <b className="text-zinc-200">Send test reminder</b> above.
+            Tap <b className="text-[#65ff45]">Enable Background Push</b> above, then hit <b className="text-zinc-200">Send Test Push</b> to see a real notification arrive on your device.
           </p>
         </div>
       )}

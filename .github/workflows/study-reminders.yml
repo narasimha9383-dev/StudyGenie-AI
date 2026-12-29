@@ -1,0 +1,26 @@
+name: StudyGenie Push Reminders Cron
+
+on:
+  schedule:
+    # Runs every 15 minutes so 6:00 AM, 12:00 PM, 3:00 PM, and 6:00 PM fire reliably
+    # in every user's timezone (including IST UTC+05:30). Idempotent slotKey prevents duplicates.
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+jobs:
+  dispatch-study-reminders:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger study reminder dispatch
+        env:
+          APP_URL: ${{ secrets.STUDYGENIE_APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "CRON_SECRET secret is not set; skipping cron dispatch."
+            exit 0
+          fi
+          TARGET="${APP_URL:-https://studygenie-ai-orpin.vercel.app}"
+          curl -fsS -X POST "${TARGET%/}/api/notifications/cron/study-reminders" \
+            -H "Authorization: Bearer ${CRON_SECRET}" \
+            -H "Content-Type: application/json"

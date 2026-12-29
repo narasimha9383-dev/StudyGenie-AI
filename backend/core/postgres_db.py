@@ -47,6 +47,8 @@ _INDEXED_STR_KEYS = (
     "purpose",
     "requestId",
     "slotKey",
+    "token",
+    "sloganId",
 )
 _KNOWN_COLLECTIONS = (
     "users",
@@ -58,6 +60,9 @@ _KNOWN_COLLECTIONS = (
     "chats",
     "plannertasks",
     "notifications",
+    "pushsubscriptions",
+    "pushjobexecutions",
+    "sloganhistory",
     "otpchallenges",
     "emailproviders",
     "emaillogs",

@@ -1,70 +1,119 @@
-"""Persistent in-app notifications: material-ready alerts and daily IST focus reminders (6 AM, 12 AM, 6 PM)."""
+"""Persistent notifications & real-time FCM push orchestration.
+
+Daily schedule (in each user's local timezone, default Asia/Kolkata / IST):
+  - 06:00 AM ("06" / "morning")      — Morning motivation
+  - 12:00 PM ("12" / "afternoon")    — Afternoon motivation
+  - 03:00 PM ("15" / "productivity") — Afternoon productivity
+  - 06:00 PM ("18" / "evening")      — Evening study & revision
+
+Uses:
+  - ``services.slogan_engine`` (128 unique slogans with anti-repetition tracking)
+  - ``services.push_service`` (Firebase Cloud Messaging Web Push with TTL & invalid token cleanup)
+  - ``pushjobexecutions`` collection for restart-safe job monitoring & duplicate prevention
+"""
 
 from __future__ import annotations
 
 import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pymongo import ReturnDocument
 
 from core.db import get_db, to_object_id, utc_now
 from core.errors import APIError
+from services import push_service, slogan_engine
 
 logger = logging.getLogger("StudyGenie.Notifications")
 
+DEFAULT_TIMEZONE = "Asia/Kolkata"
 IST = timezone(timedelta(hours=5, minutes=30))
 
-# Daily reminder schedule in IST (24-hour clock):
-# 0 -> 12:00 AM (Midnight), 6 -> 6:00 AM, 18 -> 6:00 PM
 DAILY_REMINDER_SLOTS: tuple[dict[str, Any], ...] = (
-    {
-        "hour": 0,
-        "code": "00",
-        "label": "12:00 AM",
-        "title": "Midnight Focus Reminder",
-        "message": "Focus on study: Wrap up today's key concepts, review your flashcards, and set tomorrow's top goal.",
-        "route": "/planner",
-    },
     {
         "hour": 6,
         "code": "06",
+        "category": "morning",
         "label": "6:00 AM",
-        "title": "Morning Focus Reminder",
-        "message": "Good morning! Focus on study now — start with your hardest topic while your mind is fresh.",
+        "description": "Morning motivation",
         "route": "/planner",
+    },
+    {
+        "hour": 12,
+        "code": "12",
+        "category": "afternoon",
+        "label": "12:00 PM",
+        "description": "Afternoon motivation",
+        "route": "/planner",
+    },
+    {
+        "hour": 15,
+        "code": "15",
+        "category": "productivity",
+        "label": "3:00 PM",
+        "description": "Afternoon productivity",
+        "route": "/flashcards",
     },
     {
         "hour": 18,
         "code": "18",
+        "category": "evening",
         "label": "6:00 PM",
-        "title": "Evening Focus Reminder",
-        "message": "Evening check-in! Focus on study — revise your notes, practice a quick quiz, and protect your streak.",
+        "description": "Evening study & revision",
         "route": "/quiz",
     },
 )
 
-DEFAULT_PREFERENCES = {
-    "dailyReminders": True,
-    "materialReady": True,
-    "emailReminders": False,
-}
+COMMON_TIMEZONES: tuple[str, ...] = (
+    "Asia/Kolkata",
+    "Asia/Dubai",
+    "Asia/Singapore",
+    "Europe/London",
+    "Europe/Berlin",
+    "America/New_York",
+    "America/Chicago",
+    "America/Los_Angeles",
+    "Australia/Sydney",
+    "UTC",
+)
+
+DEFAULT_SLOTS_ENABLED = {"06": True, "12": True, "15": True, "18": True}
 
 
-def get_user_preferences(user_doc: dict[str, Any] | None) -> dict[str, bool]:
+def _safe_zoneinfo(tz_name: str | None):
+    candidate = str(tz_name or DEFAULT_TIMEZONE).strip() or DEFAULT_TIMEZONE
+    try:
+        return ZoneInfo(candidate), candidate
+    except (ZoneInfoNotFoundError, KeyError, ValueError):
+        if candidate == "Asia/Kolkata":
+            return IST, "Asia/Kolkata"
+        try:
+            return ZoneInfo(DEFAULT_TIMEZONE), DEFAULT_TIMEZONE
+        except Exception:
+            return IST, DEFAULT_TIMEZONE
+
+
+def _local_now(tz_name: str, now: datetime | None = None) -> tuple[datetime, str]:
+    base = now or utc_now()
+    if base.tzinfo is None:
+        base = base.replace(tzinfo=timezone.utc)
+    tz, normalized = _safe_zoneinfo(tz_name)
+    return base.astimezone(tz), normalized
+
+
+def get_user_preferences(user_doc: dict[str, Any] | None) -> dict[str, Any]:
     raw = (user_doc or {}).get("notificationPreferences") or {}
+    raw_slots = raw.get("slots") if isinstance(raw.get("slots"), dict) else {}
+    slots = {code: (raw_slots.get(code, True) is not False) for code in DEFAULT_SLOTS_ENABLED}
+    _, norm_tz = _safe_zoneinfo(raw.get("timezone"))
     return {
         "dailyReminders": raw.get("dailyReminders", True) is not False,
         "materialReady": raw.get("materialReady", True) is not False,
         "emailReminders": raw.get("emailReminders", False) is True,
+        "timezone": norm_tz,
+        "slots": slots,
     }
-
-
-def _ist_now(now: datetime | None = None) -> datetime:
-    base = now or utc_now()
-    if base.tzinfo is None:
-        base = base.replace(tzinfo=timezone.utc)
-    return base.astimezone(IST)
 
 
 def create_notification(
@@ -73,38 +122,78 @@ def create_notification(
     notif_type: str,
     title: str,
     message: str,
+    category: str = "general",
     route: str = "",
     slot_key: str = "",
+    slogan_id: str = "",
+    scheduled_time: datetime | None = None,
+    user_timezone: str = DEFAULT_TIMEZONE,
     created_at: datetime | None = None,
+    send_push: bool = True,
+    ttl_seconds: int = 14400,
     metadata: dict[str, Any] | None = None,
-) -> dict[str, Any] | None:
-    """Persist a notification, deduplicating by (user, slotKey) when slot_key is provided."""
+) -> tuple[dict[str, Any] | None, bool]:
+    """Persist a notification (deduplicated by slot_key) and optionally fire FCM push.
+
+    Returns ``(notification_doc, created_new)``.
+    """
     try:
         db = get_db()
         if slot_key:
             existing = db.notifications.find_one({"user": user_oid, "slotKey": slot_key})
             if existing:
-                return existing
+                return existing, False
 
         now = created_at or utc_now()
         doc: dict[str, Any] = {
             "user": user_oid,
             "type": str(notif_type or "info"),
+            "category": str(category or "general"),
             "title": str(title or "StudyGenie Notification").strip()[:160],
             "message": str(message or "").strip()[:500],
             "route": str(route or "").strip(),
             "isRead": False,
             "readAt": None,
             "slotKey": str(slot_key or ""),
+            "sloganId": str(slogan_id or ""),
+            "scheduledTime": scheduled_time or now,
+            "timezone": str(user_timezone or DEFAULT_TIMEZONE),
+            "deliveryStatus": "in_app_only",
+            "pushStats": {"sent": 0, "failed": 0, "invalidRemoved": 0},
             "metadata": metadata if isinstance(metadata, dict) else {},
             "createdAt": now,
         }
         res = db.notifications.insert_one(doc)
         doc["_id"] = res.inserted_id
-        return doc
+
+        if send_push:
+            push_res = push_service.send_push_to_user(
+                user_oid,
+                title=doc["title"],
+                body=doc["message"],
+                route=doc["route"] or "/notifications",
+                category=doc["category"],
+                tag=f"sg-{slot_key}" if slot_key else f"sg-{doc['_id']}",
+                notification_id=str(doc["_id"]),
+                ttl_seconds=ttl_seconds,
+                slogan_id=slogan_id,
+            )
+            delivery_status = push_res.get("status") or "in_app_only"
+            doc["deliveryStatus"] = delivery_status
+            doc["pushStats"] = {
+                "sent": int(push_res.get("sent") or 0),
+                "failed": int(push_res.get("failed") or 0),
+                "invalidRemoved": int(push_res.get("invalidRemoved") or 0),
+            }
+            db.notifications.update_one(
+                {"_id": doc["_id"]},
+                {"$set": {"deliveryStatus": delivery_status, "pushStats": doc["pushStats"]}},
+            )
+
+        return doc, True
     except Exception as exc:
         logger.warning("Failed to create notification for user %s: %s", user_oid, exc)
-        return None
+        return None, False
 
 
 def notify_material_prepared(
@@ -115,7 +204,7 @@ def notify_material_prepared(
     route: str = "/notes",
     metadata: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
-    """Notify a user when uploaded/generated study material finishes preparing."""
+    """Send immediate in-app + FCM push notification ONLY after material succeeds."""
     try:
         user = get_db().users.find_one({"_id": user_oid}, {"notificationPreferences": 1}) or {}
         prefs = get_user_preferences(user)
@@ -124,78 +213,175 @@ def notify_material_prepared(
 
         clean_title = str(item_title or "Your study material").strip()
         kind_labels = {
-            "pdf": ("PDF Ready to Study", f'"{clean_title}" has been processed and is ready for notes, quizzes, flashcards, and AI Tutor.'),
-            "notes": ("Study Notes Prepared", f'Your detailed study notes for "{clean_title}" are ready to view and download.'),
-            "qa": ("Q&A Material Prepared", f'Your descriptive Q&A material for "{clean_title}" is ready to view and download.'),
-            "quiz_pdf": ("Quiz PDF Prepared", f'Your quiz PDF for "{clean_title}" is ready to download and practice.'),
-            "10_mark": ("10-Mark Answer Prepared", f'Your exam answer PDF for "{clean_title}" is ready to download.'),
-            "quiz": ("Interactive Quiz Ready", f'Your quiz for "{clean_title}" is prepared and waiting for you.'),
-            "flashcards": ("Flashcards Ready", f'Your flashcards for "{clean_title}" are prepared and ready for active recall.'),
+            "pdf": (
+                "Your PDF is ready! 🎉",
+                f'Buddy, "{clean_title}" is processed and waiting! Open it for notes, quizzes, flashcards & AI Tutor.',
+            ),
+            "notes": (
+                "Your study notes are ready! 📚",
+                f'Buddy, detailed notes for "{clean_title}" are prepared. Come and start learning!',
+            ),
+            "qa": (
+                "Your Q&A material is ready! ✨",
+                f'Buddy, descriptive Q&A for "{clean_title}" is waiting. Come revise now!',
+            ),
+            "quiz_pdf": (
+                "Your Quiz PDF is ready! 🎓",
+                f'Buddy, your quiz PDF for "{clean_title}" is ready to download and practice!',
+            ),
+            "10_mark": (
+                "Your 10-Mark Answer is ready! 📝",
+                f'Buddy, your exam answer PDF for "{clean_title}" is ready to review!',
+            ),
+            "quiz": (
+                "Your interactive quiz is ready! 🏆",
+                f'Buddy, the quiz for "{clean_title}" is prepared. Test yourself right now!',
+            ),
+            "flashcards": (
+                "Your flashcards are ready! ⚡",
+                f'Buddy, flashcards for "{clean_title}" are ready for quick active recall!',
+            ),
         }
         heading, msg = kind_labels.get(
             kind,
-            ("Material Prepared", f'"{clean_title}" is prepared and ready in your StudyGenie workspace.'),
+            ("Your study material is ready! 🎉", f'Buddy, "{clean_title}" is waiting. Come and start learning!'),
         )
-        return create_notification(
+        doc, _created = create_notification(
             user_oid,
             notif_type="material_ready",
+            category=kind,
             title=heading,
             message=msg,
             route=route,
+            user_timezone=prefs["timezone"],
+            send_push=True,
+            ttl_seconds=86400,  # Keep material-ready alerts for 24h if offline
             metadata={"kind": kind, "itemTitle": clean_title, **(metadata or {})},
         )
+        return doc
     except Exception as exc:
         logger.warning("notify_material_prepared failed for %s: %s", user_oid, exc)
         return None
 
 
-def ensure_due_study_reminders(user_oid, *, now: datetime | None = None) -> int:
-    """Create any due today (IST) 12:00 AM, 6:00 AM, and 6:00 PM Focus on Study reminders once per slot."""
+def ensure_due_study_reminders(
+    user_oid,
+    *,
+    now: datetime | None = None,
+    send_push: bool = False,
+) -> dict[str, int]:
+    """Create any due today (user local TZ) 6 AM, 12 PM, 3 PM, 6 PM reminders once per slot.
+
+    When called from UI page loads, ``send_push=False`` avoids popping an OS push
+    while the student is already looking inside the app. When called from the
+    background scheduler / cron, ``send_push=True`` sends real FCM device pushes!
+    """
+    stats = {"created": 0, "pushSent": 0, "pushFailed": 0, "invalidRemoved": 0}
     try:
         db = get_db()
         user = db.users.find_one({"_id": user_oid}, {"notificationPreferences": 1, "name": 1}) or {}
         prefs = get_user_preferences(user)
         if not prefs["dailyReminders"]:
-            return 0
+            return stats
 
-        local_now = _ist_now(now)
+        local_now, norm_tz = _local_now(prefs["timezone"], now)
         date_str = local_now.strftime("%Y-%m-%d")
-        created_count = 0
 
         for slot in DAILY_REMINDER_SLOTS:
+            code = slot["code"]
+            if not prefs["slots"].get(code, True):
+                continue
             if local_now.hour < slot["hour"]:
                 continue
-            slot_key = f"{date_str}:{slot['code']}"
-            existing = db.notifications.find_one({"user": user_oid, "slotKey": slot_key}, {"_id": 1})
+
+            slot_key = f"{date_str}:{code}:{norm_tz}"
+            # Backward-safe check for legacy keys without timezone suffix
+            legacy_key = f"{date_str}:{code}"
+            existing = db.notifications.find_one(
+                {"user": user_oid, "slotKey": {"$in": [slot_key, legacy_key]}},
+                {"_id": 1},
+            )
             if existing:
                 continue
+
+            slogan = slogan_engine.pick_slogan(user_oid, slot["category"])
             slot_local_dt = local_now.replace(hour=slot["hour"], minute=0, second=0, microsecond=0)
             slot_utc_dt = slot_local_dt.astimezone(timezone.utc)
-            doc = create_notification(
+
+            # Avoid spamming old pushes if the user is just opening the app hours late;
+            # cron triggers push strictly within the active slot hour (+2h grace via TTL).
+            should_push = send_push and (local_now - slot_local_dt) <= timedelta(hours=2)
+
+            doc, created_new = create_notification(
                 user_oid,
                 notif_type="focus_reminder",
-                title=f"{slot['title']} ({slot['label']} IST)",
-                message=slot["message"],
+                category=slot["category"],
+                title=slogan["title"],
+                message=slogan["message"],
                 route=slot["route"],
                 slot_key=slot_key,
-                created_at=slot_utc_dt,
-                metadata={"slot": slot["label"], "timezone": "IST"},
+                slogan_id=slogan["id"],
+                scheduled_time=slot_utc_dt,
+                user_timezone=norm_tz,
+                created_at=slot_utc_dt if not should_push else utc_now(),
+                send_push=should_push,
+                ttl_seconds=14400,  # 4h TTL so offline devices get it on reconnect without stale spam
+                metadata={
+                    "slot": slot["label"],
+                    "slotCode": code,
+                    "timezone": norm_tz,
+                    "sloganId": slogan["id"],
+                },
             )
-            if doc:
-                created_count += 1
-        return created_count
+            if created_new and doc:
+                stats["created"] += 1
+                ps = doc.get("pushStats") or {}
+                stats["pushSent"] += int(ps.get("sent") or 0)
+                stats["pushFailed"] += int(ps.get("failed") or 0)
+                stats["invalidRemoved"] += int(ps.get("invalidRemoved") or 0)
+        return stats
     except Exception as exc:
         logger.warning("ensure_due_study_reminders failed for %s: %s", user_oid, exc)
-        return 0
+        return stats
 
 
-def dispatch_due_study_reminders_all_users(*, now: datetime | None = None) -> dict[str, int]:
-    """Batch-dispatch due daily IST reminders to all users (safe to invoke from cron)."""
-    users = list(get_db().users.find({}, {"_id": 1}))
-    total_created = 0
+def dispatch_due_study_reminders_all_users(*, now: datetime | None = None, source: str = "cron") -> dict[str, Any]:
+    """Dispatch due 6 AM / 12 PM / 3 PM / 6 PM FCM pushes across all users with job tracking."""
+    db = get_db()
+    started = utc_now()
+    users = list(db.users.find({}, {"_id": 1}))
+
+    totals = {
+        "usersChecked": len(users),
+        "remindersCreated": 0,
+        "pushSent": 0,
+        "pushFailed": 0,
+        "invalidTokensCleaned": 0,
+    }
     for user in users:
-        total_created += ensure_due_study_reminders(user["_id"], now=now)
-    return {"usersChecked": len(users), "remindersCreated": total_created}
+        res = ensure_due_study_reminders(user["_id"], now=now, send_push=True)
+        totals["remindersCreated"] += res["created"]
+        totals["pushSent"] += res["pushSent"]
+        totals["pushFailed"] += res["pushFailed"]
+        totals["invalidTokensCleaned"] += res["invalidRemoved"]
+
+    finished = utc_now()
+    try:
+        db.pushjobexecutions.insert_one(
+            {
+                "jobType": "study_reminders",
+                "source": source,
+                "status": "completed",
+                **totals,
+                "startedAt": started,
+                "finishedAt": finished,
+                "durationMs": int((finished - started).total_seconds() * 1000),
+            }
+        )
+    except Exception as exc:
+        logger.warning("Failed to record pushjobexecution: %s", exc)
+
+    return totals
 
 
 def list_notifications(
@@ -205,7 +391,7 @@ def list_notifications(
     notif_type: str | None = None,
     limit: int = 50,
 ) -> dict[str, Any]:
-    ensure_due_study_reminders(user_oid)
+    ensure_due_study_reminders(user_oid, send_push=False)
     db = get_db()
     query: dict[str, Any] = {"user": user_oid}
     if unread_only:
@@ -221,15 +407,25 @@ def list_notifications(
         "notifications": items,
         "unreadCount": unread_count,
         "preferences": get_user_preferences(user),
+        "pushConfigured": push_service.is_push_configured(),
+        "devices": push_service.list_devices(user_oid),
+        "availableTimezones": list(COMMON_TIMEZONES),
+        "sloganCount": slogan_engine.total_slogan_count(),
         "schedule": [
-            {"label": slot["label"], "hour": slot["hour"], "title": slot["title"], "timezone": "IST"}
+            {
+                "code": slot["code"],
+                "label": slot["label"],
+                "hour": slot["hour"],
+                "category": slot["category"],
+                "description": slot["description"],
+            }
             for slot in DAILY_REMINDER_SLOTS
         ],
     }
 
 
 def get_unread_count(user_oid) -> dict[str, Any]:
-    ensure_due_study_reminders(user_oid)
+    ensure_due_study_reminders(user_oid, send_push=False)
     db = get_db()
     unread_count = db.notifications.count_documents({"user": user_oid, "isRead": False})
     latest_rows = list(db.notifications.find({"user": user_oid, "isRead": False}).sort([("createdAt", -1)]).limit(1))
@@ -264,14 +460,26 @@ def delete_notification(user_oid, notif_id: str) -> dict[str, str]:
     return {"message": "Notification deleted."}
 
 
-def update_preferences(user_oid, payload: dict[str, Any]) -> dict[str, bool]:
+def update_preferences(user_oid, payload: dict[str, Any]) -> dict[str, Any]:
     db = get_db()
     existing = db.users.find_one({"_id": user_oid}, {"notificationPreferences": 1}) or {}
     current = get_user_preferences(existing)
+
+    next_slots = dict(current["slots"])
+    if isinstance(payload.get("slots"), dict):
+        for code in DEFAULT_SLOTS_ENABLED:
+            if code in payload["slots"]:
+                next_slots[code] = bool(payload["slots"][code])
+
+    raw_tz = payload.get("timezone", current["timezone"])
+    _, norm_tz = _safe_zoneinfo(raw_tz)
+
     next_prefs = {
         "dailyReminders": bool(payload["dailyReminders"]) if "dailyReminders" in payload else current["dailyReminders"],
         "materialReady": bool(payload["materialReady"]) if "materialReady" in payload else current["materialReady"],
         "emailReminders": bool(payload["emailReminders"]) if "emailReminders" in payload else current["emailReminders"],
+        "timezone": norm_tz,
+        "slots": next_slots,
     }
     db.users.update_one(
         {"_id": user_oid},
@@ -281,11 +489,38 @@ def update_preferences(user_oid, payload: dict[str, Any]) -> dict[str, bool]:
 
 
 def send_test_focus_reminder(user_oid) -> dict[str, Any] | None:
-    return create_notification(
+    user = get_db().users.find_one({"_id": user_oid}, {"notificationPreferences": 1}) or {}
+    prefs = get_user_preferences(user)
+    slogan = slogan_engine.pick_slogan(user_oid, "evening")
+    doc, _ = create_notification(
         user_oid,
         notif_type="focus_reminder",
-        title="Focus on Study (Test Reminder)",
-        message="This is how your daily 6:00 AM, 12:00 AM, and 6:00 PM IST focus reminders appear. Stay consistent!",
+        category="evening",
+        title=slogan["title"],
+        message=slogan["message"],
         route="/planner",
-        metadata={"test": True, "timezone": "IST"},
+        slogan_id=slogan["id"],
+        user_timezone=prefs["timezone"],
+        send_push=True,
+        ttl_seconds=3600,
+        metadata={"test": True, "timezone": prefs["timezone"], "sloganId": slogan["id"]},
     )
+    return doc
+
+
+def get_push_status(user_oid, *, is_admin: bool = False) -> dict[str, Any]:
+    devices = push_service.list_devices(user_oid)
+    user = get_db().users.find_one({"_id": user_oid}, {"notificationPreferences": 1}) or {}
+    info: dict[str, Any] = {
+        "pushConfigured": push_service.is_push_configured(),
+        "registeredDevices": len(devices),
+        "devices": devices,
+        "preferences": get_user_preferences(user),
+        "sloganCount": slogan_engine.total_slogan_count(),
+    }
+    if is_admin:
+        recent_jobs = list(
+            get_db().pushjobexecutions.find({}).sort([("startedAt", -1)]).limit(10)
+        )
+        info["recentJobs"] = recent_jobs
+    return info

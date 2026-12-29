@@ -73,6 +73,8 @@ def _matches(doc: dict, query: dict | None) -> bool:
                     return False
                 if op == "$in" and actual not in val:
                     return False
+                if op == "$nin" and actual in val:
+                    return False
                 if op == "$gte" and (actual is None or actual < val):
                     return False
                 if op == "$gt" and (actual is None or actual <= val):
@@ -230,6 +232,9 @@ class FakeDB:
         self.chats = FakeCollection()
         self.documentchunks = FakeCollection()
         self.notifications = FakeCollection()
+        self.pushsubscriptions = FakeCollection()
+        self.pushjobexecutions = FakeCollection()
+        self.sloganhistory = FakeCollection()
         self.plannertasks = FakeCollection()
         self.otpchallenges = FakeCollection()
         self.emailproviders = FakeCollection()

@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { Bell, Menu, Search, Sparkles, UserCircle } from "lucide-react";
 import api from "../../api/axios";
 import { AuthContext } from "../../context/AuthContext";
+import { subscribeForegroundMessages, syncExistingPushToken } from "../../firebase/messaging";
 
 export default function Navbar({ sidebarOpen = false, onOpenSidebar = () => {} }) {
   const navigate = useNavigate();
@@ -17,14 +18,7 @@ export default function Navbar({ sidebarOpen = false, onOpenSidebar = () => {} }
       setUnreadCount(Number(data.unreadCount || 0));
       const latest = data.latestUnread;
       if (latest && latest._id && latest._id !== lastNotifIdRef.current) {
-        const hadPrevious = Boolean(lastNotifIdRef.current);
         lastNotifIdRef.current = latest._id;
-        if (hadPrevious && typeof window !== "undefined" && "Notification" in window && Notification.permission === "granted") {
-          new Notification(latest.title || "StudyGenie AI", {
-            body: latest.message || "You have a new study notification.",
-            icon: "/icon-192x192.png",
-          });
-        }
       }
     } catch {
       // Non-blocking badge fetch
@@ -33,13 +27,32 @@ export default function Navbar({ sidebarOpen = false, onOpenSidebar = () => {} }
 
   useEffect(() => {
     fetchUnread();
+    if (user) syncExistingPushToken();
+
+    let unsub = () => {};
+    let active = true;
+    subscribeForegroundMessages((payload) => {
+      if (!active) return;
+      fetchUnread();
+      const title = payload?.notification?.title || payload?.data?.title || "StudyGenie AI";
+      const body = payload?.notification?.body || payload?.data?.body || "";
+      if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "granted" && body) {
+        new Notification(title, { body, icon: "/icon-192x192.png" });
+      }
+    }).then((fn) => {
+      if (active) unsub = fn;
+      else fn?.();
+    });
+
     const timer = setInterval(fetchUnread, 60000);
     window.addEventListener("sg-notifications-updated", fetchUnread);
     return () => {
+      active = false;
+      unsub?.();
       clearInterval(timer);
       window.removeEventListener("sg-notifications-updated", fetchUnread);
     };
-  }, [fetchUnread]);
+  }, [fetchUnread, user]);
 
   return (
     <header className="sticky top-0 z-30 border-b border-white/10 bg-[#0b0b0d]/80 backdrop-blur-xl">
