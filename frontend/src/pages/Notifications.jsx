@@ -32,16 +32,16 @@ const FILTERS = [
 
 const DEFAULT_SLOTS = [
   { code: "06", label: "6:00 AM", description: "Morning motivation", category: "morning" },
-  { code: "12", label: "12:00 PM", description: "Afternoon motivation", category: "afternoon" },
-  { code: "15", label: "3:00 PM", description: "Afternoon productivity", category: "productivity" },
+  { code: "12", label: "12:00 PM", description: "Midday check-in", category: "afternoon" },
   { code: "18", label: "6:00 PM", description: "Evening study & revision", category: "evening" },
+  { code: "22", label: "10:00 PM", description: "Calm night recap & rest", category: "night" },
 ];
 
 const DEFAULT_TEMPLATES = [
   { key: "morning", label: "Morning 6 AM", badgeLabel: "6:00 AM · Morning Study Plan", banner: "/push-banner-morning.png", accent: "#39ff14" },
   { key: "afternoon", label: "Afternoon 12 PM", badgeLabel: "12:00 PM · Midday Study Check-In", banner: "/push-banner-afternoon.png", accent: "#00e5ff" },
-  { key: "productivity", label: "Sprint 3 PM", badgeLabel: "3:00 PM · Afternoon Flashcards", banner: "/push-banner-productivity.png", accent: "#ffb300" },
   { key: "evening", label: "Evening 6 PM", badgeLabel: "6:00 PM · Evening Revision", banner: "/push-banner-evening.png", accent: "#a855f7" },
+  { key: "night", label: "Night 10 PM", badgeLabel: "10:00 PM · Night Recap", banner: "/push-banner-night.png", accent: "#818cf8" },
   { key: "material_ready", label: "Material Ready", badgeLabel: "Material Ready", banner: "/push-banner-material.png", accent: "#39ff14" },
 ];
 
@@ -109,7 +109,7 @@ export default function Notifications() {
     materialReady: true,
     pushStyle: "clean",
     timezone: "Asia/Kolkata",
-    slots: { "06": true, "12": true, "15": true, "18": true },
+    slots: { "06": true, "12": true, "18": true, "22": true },
   });
   const [support, setSupport] = useState({
     permission: "default",
@@ -159,8 +159,8 @@ export default function Notifications() {
           slots: {
             "06": true,
             "12": true,
-            "15": true,
             "18": true,
+            "22": true,
             ...(data.preferences.slots || {}),
           },
         });
@@ -380,7 +380,7 @@ export default function Notifications() {
               )}
             </div>
             <p className="mt-2 max-w-xl text-xs leading-5 text-zinc-300">
-              Rich banner push alerts with quick-action buttons at <b>6 AM, 12 PM, 3 PM &amp; 6 PM</b> ({prefs.timezone}) plus instant alerts when your PDFs, notes, quizzes, or flashcards finish — even while you watch YouTube or close Chrome.
+              Calm study alerts at <b>6 AM, 12 PM, 6 PM &amp; 10 PM</b> ({prefs.timezone}) plus instant alerts when your PDFs, notes, quizzes, or flashcards finish — strictly 4 scheduled reminders a day so you feel encouraged, never spammed.
             </p>
           </div>
           <div className="flex shrink-0 flex-wrap gap-2">

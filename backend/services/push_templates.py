@@ -46,19 +46,6 @@ TEMPLATES: dict[str, dict[str, Any]] = {
             {"action": "quiz", "title": "Quick Quiz", "route": "/quiz"},
         ],
     },
-    "productivity": {
-        "key": "productivity",
-        "label": "Sprint 3 PM",
-        "badgeLabel": "3:00 PM · Afternoon Flashcards",
-        "banner": "/push-banner-productivity.png",
-        "accent": "#ffb300",
-        "vibrate": [120, 60, 120],
-        "defaultRoute": "/flashcards",
-        "actions": [
-            {"action": "cards", "title": "Flashcards", "route": "/flashcards"},
-            {"action": "timer", "title": "Focus Timer", "route": "/planner"},
-        ],
-    },
     "evening": {
         "key": "evening",
         "label": "Evening 6 PM",
@@ -70,6 +57,19 @@ TEMPLATES: dict[str, dict[str, Any]] = {
         "actions": [
             {"action": "quiz", "title": "Revision Quiz", "route": "/quiz"},
             {"action": "tutor", "title": "Ask AI Tutor", "route": "/chatbot"},
+        ],
+    },
+    "night": {
+        "key": "night",
+        "label": "Night 10 PM",
+        "badgeLabel": "10:00 PM · Night Recap",
+        "banner": "/push-banner-night.png",
+        "accent": "#818cf8",
+        "vibrate": [100, 50, 100],
+        "defaultRoute": "/flashcards",
+        "actions": [
+            {"action": "cards", "title": "Night Recap", "route": "/flashcards"},
+            {"action": "plan", "title": "Tomorrow Plan", "route": "/planner"},
         ],
     },
     "material_ready": {
@@ -231,11 +231,11 @@ def _format_stat_nudge(template_key: str, stats: dict[str, Any]) -> str:
             return f"{weak} quiz topic{'s' if weak != 1 else ''} below 70% — quick boost?"
         if pdfs > 0:
             return f"Revisit your {pdfs} study PDF{'s' if pdfs != 1 else ''} now."
-    elif template_key == "productivity":
+    elif template_key == "night":
         if cards > 0:
-            return f"{cards} flashcard{'s' if cards != 1 else ''} waiting for active recall!"
+            return f"A calm glance at {min(5, cards)} of your {cards} flashcards helps memory overnight."
         if streak >= 2:
-            return f"{streak}-day streak in motion — don't break it!"
+            return f"Nice work keeping your {streak}-day streak going today."
     elif template_key == "evening":
         if weak > 0:
             return f"Nail {weak} weak quiz topic{'s' if weak != 1 else ''} before sleep."
@@ -374,16 +374,16 @@ def build_clean_os_payload(
     slot_text = {
         "morning": ("6:00 AM", "morning study plan"),
         "afternoon": ("12:00 PM", "midday notes review"),
-        "productivity": ("3:00 PM", "afternoon flashcard review"),
         "evening": ("6:00 PM", "evening revision"),
+        "night": ("10:00 PM", "night recap"),
     }.get(tpl_key, (slot_label or "", "study session"))
 
     when_label = slot_label or slot_text[0]
     session_name = slot_text[1]
     prefix = f"{when_label} {session_name}" if when_label else f"Time for your {session_name}"
 
-    if tpl_key == "productivity" and cards > 0:
-        detail = f"{cards} flashcard{'s are' if cards != 1 else ' is'} queued for review."
+    if tpl_key == "night" and cards > 0:
+        detail = f"A calm glance at {min(5, cards)} flashcard{'s' if min(5, cards) != 1 else ''} before rest."
     elif tpl_key == "evening" and weak > 0:
         detail = f"{weak} quiz topic{'s' if weak != 1 else ''} ready to revise."
     elif tpl_key == "morning" and pdfs > 0:

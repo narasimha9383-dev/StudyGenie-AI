@@ -2,9 +2,9 @@
 
 Slots:
 - 06:00 ("06" / "morning"): Morning motivation (32 slogans)
-- 12:00 ("12" / "afternoon"): Afternoon motivation (32 slogans)
-- 15:00 ("15" / "productivity"): Afternoon productivity (32 slogans)
+- 12:00 ("12" / "afternoon"): Afternoon check-in (32 slogans)
 - 18:00 ("18" / "evening"): Evening study & revision (32 slogans)
+- 22:00 ("22" / "night"): Calm night recap & appreciation (32 slogans)
 
 Tracks recently sent slogan IDs per user and slot in MongoDB/PostgreSQL so
 students do not receive repetitive reminders.
@@ -87,39 +87,39 @@ SLOGAN_BANK: dict[str, list[dict[str, str]]] = {
         {"id": "a31", "title": "Strengthen your memory", "message": "Revisiting concepts at midday moves them into long-term memory."},
         {"id": "a32", "title": "Afternoon study buddy note", "message": "Take a breath, open your notes, and make steady progress this afternoon."},
     ],
-    "productivity": [
-        {"id": "p01", "title": "3 PM focus reminder", "message": "Good time for a short study sprint. Review one topic or deck of cards."},
-        {"id": "p02", "title": "Afternoon focus session", "message": "Spend 25 minutes on active recall to beat the mid-afternoon slump."},
-        {"id": "p03", "title": "Refresh and revise", "message": "Drink some water and work through one concept in your notes."},
-        {"id": "p04", "title": "Time for deep focus", "message": "Close extra tabs and give one subject 30 uninterrupted minutes."},
-        {"id": "p05", "title": "Build steady mastery", "message": "Focused afternoon practice helps turn difficult chapters into strengths."},
-        {"id": "p06", "title": "Afternoon study goal", "message": "Try reading one short topic followed by a quick 5-question quiz."},
-        {"id": "p07", "title": "3 PM study check-in", "message": "A calm hour this afternoon saves late-night cramming before exams."},
-        {"id": "p08", "title": "Practice a few MCQs", "message": "Answering multiple-choice questions is one of the best ways to revise."},
-        {"id": "p09", "title": "Focused reading window", "message": "Mute distractions for 25 minutes and review your StudyGenie notes."},
-        {"id": "p10", "title": "Work through one tricky topic", "message": "Break down a tough concept you have been postponing this week."},
-        {"id": "p11", "title": "Short walk, then revise", "message": "Stretch for five minutes and come back to your flashcards refreshed."},
-        {"id": "p12", "title": "Consistency builds results", "message": "A regular 3 PM revision habit keeps every subject manageable."},
-        {"id": "p13", "title": "Quick flashcard round", "message": "Flip through 10 flashcards in StudyGenie to sharpen your recall."},
-        {"id": "p14", "title": "Clear a doubt right now", "message": "Ask your StudyGenie AI Tutor to explain any confusing section simply."},
-        {"id": "p15", "title": "Explain it in your own words", "message": "Summarizing one paragraph from memory helps you retain it much longer."},
-        {"id": "p16", "title": "Mid-afternoon study reminder", "message": "There is still plenty of time to make solid progress on today's plan."},
-        {"id": "p17", "title": "Review a weaker topic", "message": "Check your Study Planner to revisit the topic that needs extra practice."},
-        {"id": "p18", "title": "Keep your momentum steady", "message": "Stack one more small study win this afternoon."},
-        {"id": "p19", "title": "One chapter closer", "message": "Finishing chapters steadily keeps exam preparation calm and organized."},
-        {"id": "p20", "title": "Focused afternoon revision", "message": "Spend a calm 30 minutes practicing past questions or summaries."},
-        {"id": "p21", "title": "Wrap up today's key task", "message": "Give 40 minutes to your top planned item so your evening stays free."},
-        {"id": "p22", "title": "Build confidence early", "message": "Steady afternoon preparation makes exams feel much more familiar."},
-        {"id": "p23", "title": "Quick study refresh", "message": "Hydrate, sit comfortably, and run a short quiz in StudyGenie AI."},
-        {"id": "p24", "title": "Stay prepared ahead of time", "message": "Consistent notes review today means less pressure before deadlines."},
-        {"id": "p25", "title": "3 PM concept review", "message": "Pick one important definition or formula to review right now."},
-        {"id": "p26", "title": "Gentle study reminder", "message": "Even 20 focused minutes right now keeps your study plan on track."},
-        {"id": "p27", "title": "Daily practice makes it easier", "message": "Turn this afternoon into calm progress with one short task."},
-        {"id": "p28", "title": "Spaced revision time", "message": "Revising a familiar chapter briefly helps prevent forgetting."},
-        {"id": "p29", "title": "Keep your study streak", "message": "Complete one task today to keep your StudyGenie streak moving."},
-        {"id": "p30", "title": "Start with five minutes", "message": "Opening your notes for just five minutes often builds natural focus."},
-        {"id": "p31", "title": "Afternoon encouragement", "message": "You are making real progress. Let's finish today's afternoon target."},
-        {"id": "p32", "title": "Focused 25-minute block", "message": "Set a short timer and finish one clean study unit."},
+    "night": [
+        {"id": "n01", "title": "10 PM calm wrap-up", "message": "Take 5 peaceful minutes to glance at what you learned today before sleeping well."},
+        {"id": "n02", "title": "Proud of your effort today", "message": "Even small progress counts. Close today gently with a quick summary glance."},
+        {"id": "n03", "title": "Night recap reminder", "message": "A relaxed look at 5 flashcards right now helps your brain lock them in overnight."},
+        {"id": "n04", "title": "Good night check-in", "message": "Think of one concept that clicked today, then give yourself permission to rest."},
+        {"id": "n05", "title": "Quiet 10 PM reflection", "message": "Preview tomorrow's study plan for one minute so you wake up feeling calm and clear."},
+        {"id": "n06", "title": "End your day feeling good", "message": "You showed up for your studies today. Skim today's notes once and unwind."},
+        {"id": "n07", "title": "Sleep strengthens memory", "message": "Reviewing key points lightly before sleep helps tomorrow's recall feel effortless."},
+        {"id": "n08", "title": "Light night review", "message": "No heavy studying needed at 10 PM—just a gentle 5-minute recap before bed."},
+        {"id": "n09", "title": "Set up a peaceful tomorrow", "message": "Choose your top morning topic now so tomorrow starts smoothly without stress."},
+        {"id": "n10", "title": "Celebrate today's win", "message": "Every page you read brings you closer. Take a calm peek at your progress."},
+        {"id": "n11", "title": "Gentle 10 PM reminder", "message": "Save one quick question for tomorrow's AI Tutor session and rest easy tonight."},
+        {"id": "n12", "title": "Soft wind-down recap", "message": "Review three key definitions tonight, then put your phone down and sleep well."},
+        {"id": "n13", "title": "You kept going today", "message": "Consistency feels good. Check off any finished task in your Study Planner."},
+        {"id": "n14", "title": "Five-minute memory check", "message": "Flip through 5 due flashcards calmly before calling it a night."},
+        {"id": "n15", "title": "Tomorrow is already lighter", "message": "Every short evening review takes pressure off exam week."},
+        {"id": "n16", "title": "Calm evening finish", "message": "Read one summary paragraph from your latest notes and enjoy a restful night."},
+        {"id": "n17", "title": "Nighttime study appreciation", "message": "Steady effort beats cramming every time. You are building a strong habit."},
+        {"id": "n18", "title": "Prepare calmly for 6 AM", "message": "A quick look at tomorrow's first task keeps your morning simple and focused."},
+        {"id": "n19", "title": "Slow and steady wins", "message": "Whether you studied 2 hours or 15 minutes today, progress is progress."},
+        {"id": "n20", "title": "Rest your mind tonight", "message": "Do one light recap of today's key formula or term, then get good sleep."},
+        {"id": "n21", "title": "10 PM progress check", "message": "Open your workspace to see what you accomplished today before resting."},
+        {"id": "n22", "title": "End the day with clarity", "message": "Jot down your main takeaway for today and sleep peacefully."},
+        {"id": "n23", "title": "Friendly night note", "message": "Nice work today. Your notes and flashcards will be right here in the morning."},
+        {"id": "n24", "title": "Keep tomorrow stress-free", "message": "A 2-minute glance at tomorrow's Study Planner gives you a calm head start."},
+        {"id": "n25", "title": "Peaceful revision wrap", "message": "Revisit one favorite concept from today so it stays fresh overnight."},
+        {"id": "n26", "title": "Well done showing up", "message": "Learning is a marathon, not a sprint. Give yourself credit and rest well."},
+        {"id": "n27", "title": "Quick bedtime takeaways", "message": "Skim 5 key bullet points from your StudyGenie notes and wind down."},
+        {"id": "n28", "title": "Your streak is growing", "message": "Each calm daily check-in adds up to real exam confidence."},
+        {"id": "n29", "title": "Clear mind before sleep", "message": "Mark completed items done and let tomorrow wait until morning."},
+        {"id": "n30", "title": "Easy night review", "message": "Glance at one saved card or summary note, then enjoy a good night's sleep."},
+        {"id": "n31", "title": "Tomorrow starts rested", "message": "Great memory needs great sleep. Wrap up gently and recharge tonight."},
+        {"id": "n32", "title": "Good night, study buddy", "message": "You did enough for today. Rest well and we will pick up smoothly at 6 AM."},
     ],
     "evening": [
         {"id": "e01", "title": "Evening revision reminder", "message": "A calm evening recap helps lock today's study notes into memory."},
@@ -160,8 +160,8 @@ SLOGAN_BANK: dict[str, list[dict[str, str]]] = {
 SLOT_CODE_TO_CATEGORY = {
     "06": "morning",
     "12": "afternoon",
-    "15": "productivity",
     "18": "evening",
+    "22": "night",
 }
 
 

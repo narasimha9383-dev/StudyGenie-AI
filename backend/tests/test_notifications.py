@@ -103,7 +103,7 @@ class PushNotificationSystemTest(unittest.TestCase):
 
     def test_slogan_bank_has_at_least_30_unique_per_slot_and_avoids_repeats(self):
         self.assertGreaterEqual(slogan_engine.total_slogan_count(), 120)
-        for slot in ("morning", "afternoon", "productivity", "evening"):
+        for slot in ("morning", "afternoon", "evening", "night"):
             items = slogan_engine.SLOGAN_BANK[slot]
             self.assertGreaterEqual(len(items), 30, f"{slot} must have >= 30 slogans")
             ids = [i["id"] for i in items]
@@ -127,36 +127,36 @@ class PushNotificationSystemTest(unittest.TestCase):
             )
             self.assertEqual(reg.status_code, 201)
 
-            # 18:10 IST -> all 4 slots (06, 12, 15, 18) are created;
-            # 18:00 is within the 2h push grace window -> real FCM push sent!
-            ist_1810 = datetime(2026, 12, 29, 18, 10, tzinfo=IST)
-            summary1 = notification_service.dispatch_due_study_reminders_all_users(now=ist_1810, source="test")
+            # 22:10 IST -> all 4 strict slots (06, 12, 18, 22) are created;
+            # 22:00 is within the 2h push grace window -> real FCM push sent!
+            ist_2210 = datetime(2026, 12, 29, 22, 10, tzinfo=IST)
+            summary1 = notification_service.dispatch_due_study_reminders_all_users(now=ist_2210, source="test")
             self.assertEqual(summary1["remindersCreated"], 8)  # 4 slots * 2 users
-            self.assertEqual(summary1["pushSent"], 1)  # Ravi's 6 PM slot pushed with high urgency + 4h TTL
+            self.assertEqual(summary1["pushSent"], 1)  # Ravi's 10 PM slot pushed with high urgency + 4h TTL
             self.assertEqual(fake_fcm.sent_messages[0]["webpush"]["headers"]["TTL"], "14400")
             self.assertEqual(fake_fcm.sent_messages[0]["webpush"]["headers"]["Urgency"], "high")
             self.assertFalse(fake_fcm.sent_messages[0]["webpush"]["notification"]["renotify"])
 
             # Simulated backend restart / second cron tick -> ZERO duplicates!
-            summary2 = notification_service.dispatch_due_study_reminders_all_users(now=ist_1810, source="restart")
+            summary2 = notification_service.dispatch_due_study_reminders_all_users(now=ist_2210, source="restart")
             self.assertEqual(summary2["remindersCreated"], 0)
             self.assertEqual(summary2["pushSent"], 0)
             self.assertEqual(self.db.pushjobexecutions.count_documents({}), 2)
 
     def test_individual_slot_toggle_and_timezone_preference_respected(self):
-        # Disable 3 PM (15) slot and switch timezone to UTC
+        # Disable 10 PM (22) slot and switch timezone to UTC
         pref = self.client.put(
             "/api/notifications/preferences",
             headers=self.headers,
-            json={"timezone": "UTC", "slots": {"15": False}},
+            json={"timezone": "UTC", "slots": {"22": False}},
         )
         self.assertEqual(pref.status_code, 200)
         self.assertEqual(pref.get_json()["preferences"]["timezone"], "UTC")
-        self.assertFalse(pref.get_json()["preferences"]["slots"]["15"])
+        self.assertFalse(pref.get_json()["preferences"]["slots"]["22"])
 
-        utc_19 = datetime(2026, 12, 29, 19, 0, tzinfo=timezone.utc)
-        res = notification_service.ensure_due_study_reminders(self.user_id, now=utc_19, send_push=False)
-        self.assertEqual(res["created"], 3)  # 06, 12, 18 only (15 disabled!)
+        utc_23 = datetime(2026, 12, 29, 23, 0, tzinfo=timezone.utc)
+        res = notification_service.ensure_due_study_reminders(self.user_id, now=utc_23, send_push=False)
+        self.assertEqual(res["created"], 3)  # 06, 12, 18 only (22 disabled!)
         codes = {n["metadata"]["slotCode"] for n in self.db.notifications.find({"user": self.user_id})}
         self.assertEqual(codes, {"06", "12", "18"})
 
@@ -268,14 +268,14 @@ class PushNotificationSystemTest(unittest.TestCase):
         self.assertIn("3-day streak", morning["message"])
         self.assertEqual(morning["image"], "/push-banner-morning.png")
 
-        sprint = push_templates.decorate_notification(
+        night = push_templates.decorate_notification(
             self.user_id,
-            category="productivity",
-            title="Focus sprint!",
-            message="Let's go.",
+            category="night",
+            title="Night recap!",
+            message="Rest well.",
             route="/flashcards",
         )
-        self.assertIn("2 flashcards", sprint["message"])
+        self.assertIn("2 flashcards", night["message"])
 
         evening = push_templates.decorate_notification(
             self.user_id,
@@ -291,18 +291,25 @@ class PushNotificationSystemTest(unittest.TestCase):
             "dailyReminders": True,
             "materialReady": True,
             "timezone": "Asia/Kolkata",
-            "slots": {"06": True, "12": False, "15": True, "18": True},
+            "slots": {"06": True, "12": False, "18": True, "22": True},
         }
-        # 10:30 IST -> 12:00 disabled, so next is 15:00 IST (270 mins)
+        # 10:30 IST -> 12:00 disabled, so next is 18:00 IST (450 mins)
         now_ist = datetime(2026, 12, 29, 10, 30, tzinfo=IST)
         nxt = notification_service.compute_next_reminder(prefs, now=now_ist)
         self.assertIsNotNone(nxt)
-        self.assertEqual(nxt["code"], "15")
-        self.assertEqual(nxt["inMinutes"], 270)
+        self.assertEqual(nxt["code"], "18")
+        self.assertEqual(nxt["inMinutes"], 450)
         self.assertFalse(nxt["isTomorrow"])
 
-        # 20:00 IST -> rolls over to tomorrow 06:00 IST
-        late_ist = datetime(2026, 12, 29, 20, 0, tzinfo=IST)
+        # 20:00 IST -> next today is 22:00 IST (120 mins)
+        eve_ist = datetime(2026, 12, 29, 20, 0, tzinfo=IST)
+        nxt_night = notification_service.compute_next_reminder(prefs, now=eve_ist)
+        self.assertEqual(nxt_night["code"], "22")
+        self.assertEqual(nxt_night["inMinutes"], 120)
+        self.assertFalse(nxt_night["isTomorrow"])
+
+        # 22:30 IST -> rolls over to tomorrow 06:00 IST
+        late_ist = datetime(2026, 12, 29, 22, 30, tzinfo=IST)
         nxt_tom = notification_service.compute_next_reminder(prefs, now=late_ist)
         self.assertEqual(nxt_tom["code"], "06")
         self.assertTrue(nxt_tom["isTomorrow"])
@@ -323,8 +330,8 @@ class PushNotificationSystemTest(unittest.TestCase):
             for cat, expected_banner in (
                 ("morning", "/push-banner-morning.png"),
                 ("afternoon", "/push-banner-afternoon.png"),
-                ("productivity", "/push-banner-productivity.png"),
                 ("evening", "/push-banner-evening.png"),
+                ("night", "/push-banner-night.png"),
                 ("material_ready", "/push-banner-material.png"),
             ):
                 resp = self.client.post("/api/notifications/test-push", headers=self.headers, json={"category": cat})

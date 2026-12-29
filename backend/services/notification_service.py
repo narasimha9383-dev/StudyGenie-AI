@@ -1,10 +1,10 @@
 """Persistent notifications & real-time FCM push orchestration.
 
 Daily schedule (in each user's local timezone, default Asia/Kolkata / IST):
-  - 06:00 AM ("06" / "morning")      — Morning motivation
-  - 12:00 PM ("12" / "afternoon")    — Afternoon motivation
-  - 03:00 PM ("15" / "productivity") — Afternoon productivity
-  - 06:00 PM ("18" / "evening")      — Evening study & revision
+  - 06:00 AM ("06" / "morning")   — Morning motivation
+  - 12:00 PM ("12" / "afternoon") — Midday check-in
+  - 06:00 PM ("18" / "evening")   — Evening study & revision
+  - 10:00 PM ("22" / "night")     — Calm night recap & rest
 
 Uses:
   - ``services.slogan_engine`` (128 unique slogans with anti-repetition tracking)
@@ -44,16 +44,8 @@ DAILY_REMINDER_SLOTS: tuple[dict[str, Any], ...] = (
         "code": "12",
         "category": "afternoon",
         "label": "12:00 PM",
-        "description": "Afternoon motivation",
-        "route": "/planner",
-    },
-    {
-        "hour": 15,
-        "code": "15",
-        "category": "productivity",
-        "label": "3:00 PM",
-        "description": "Afternoon productivity",
-        "route": "/flashcards",
+        "description": "Midday check-in",
+        "route": "/notes",
     },
     {
         "hour": 18,
@@ -62,6 +54,14 @@ DAILY_REMINDER_SLOTS: tuple[dict[str, Any], ...] = (
         "label": "6:00 PM",
         "description": "Evening study & revision",
         "route": "/quiz",
+    },
+    {
+        "hour": 22,
+        "code": "22",
+        "category": "night",
+        "label": "10:00 PM",
+        "description": "Calm night recap & rest",
+        "route": "/flashcards",
     },
 )
 
@@ -78,7 +78,7 @@ COMMON_TIMEZONES: tuple[str, ...] = (
     "UTC",
 )
 
-DEFAULT_SLOTS_ENABLED = {"06": True, "12": True, "15": True, "18": True}
+DEFAULT_SLOTS_ENABLED = {"06": True, "12": True, "18": True, "22": True}
 
 
 def _safe_zoneinfo(tz_name: str | None):
@@ -332,7 +332,7 @@ def ensure_due_study_reminders(
     now: datetime | None = None,
     send_push: bool = False,
 ) -> dict[str, int]:
-    """Create any due today (user local TZ) 6 AM, 12 PM, 3 PM, 6 PM reminders once per slot.
+    """Create any due today (user local TZ) 6 AM, 12 PM, 6 PM, 10 PM reminders once per slot.
 
     When called from UI page loads, ``send_push=False`` avoids popping an OS push
     while the student is already looking inside the app. When called from the
@@ -408,7 +408,7 @@ def ensure_due_study_reminders(
 
 
 def dispatch_due_study_reminders_all_users(*, now: datetime | None = None, source: str = "cron") -> dict[str, Any]:
-    """Dispatch due 6 AM / 12 PM / 3 PM / 6 PM FCM pushes across all users with job tracking."""
+    """Dispatch due 6 AM / 12 PM / 6 PM / 10 PM FCM pushes across all users with job tracking."""
     db = get_db()
     started = utc_now()
     users = list(db.users.find({}, {"_id": 1}))

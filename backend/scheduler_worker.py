@@ -3,8 +3,8 @@
 Run separately from Vercel frontend/serverless functions:
     python backend/scheduler_worker.py
 
-Checks every 60 seconds and dispatches due 6:00 AM, 12:00 PM, 3:00 PM, and
-6:00 PM reminders in each user's local timezone (default Asia/Kolkata / IST).
+Checks every 60 seconds and dispatches due 6:00 AM, 12:00 PM, 6:00 PM, and
+10:00 PM reminders in each user's local timezone (default Asia/Kolkata / IST).
 Database-backed slotKey + pushjobexecutions tracking prevents duplicates even
 after restarts or redeployments.
 """
