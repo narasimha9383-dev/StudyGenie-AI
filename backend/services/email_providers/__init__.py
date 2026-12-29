@@ -1,4 +1,4 @@
-"""Registry of all six transactional email provider adapters."""
+"""Registry of transactional email provider adapters (optional Gmail SMTP + 6 API providers)."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ from typing import Dict, List
 
 from .base import EmailPayload, EmailProviderAdapter, ProviderSendResult
 from .brevo import BrevoProvider
+from .gmail_smtp import GmailSMTPProvider
 from .mailgun import MailgunProvider
 from .mailjet import MailjetProvider
 from .mailtrap import MailtrapProvider
@@ -14,8 +15,9 @@ from .sendpulse import SendPulseProvider
 
 
 def build_default_providers() -> List[EmailProviderAdapter]:
-    """Return all six provider adapters in the default failover priority order."""
+    """Return all provider adapters in default failover priority order."""
     return [
+        GmailSMTPProvider(),
         BrevoProvider(),
         SendPulseProvider(),
         MailjetProvider(),
@@ -33,6 +35,7 @@ __all__ = [
     "EmailPayload",
     "EmailProviderAdapter",
     "ProviderSendResult",
+    "GmailSMTPProvider",
     "BrevoProvider",
     "SendPulseProvider",
     "MailjetProvider",

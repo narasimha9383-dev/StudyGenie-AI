@@ -65,6 +65,7 @@ class ProviderSendResult:
 
 def _known_secret_values() -> List[str]:
     env_keys = (
+        "GMAIL_SMTP_APP_PASSWORD",
         "BREVO_API_KEY",
         "SENDPULSE_CLIENT_ID",
         "SENDPULSE_CLIENT_SECRET",
@@ -79,6 +80,9 @@ def _known_secret_values() -> List[str]:
         val = os.getenv(key, "").strip()
         if len(val) >= 6:
             vals.append(val)
+            compact = "".join(val.split())
+            if compact != val and len(compact) >= 6:
+                vals.append(compact)
     return vals
 
 
