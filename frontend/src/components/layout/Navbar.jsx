@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { ArrowRight, Bell, Menu, Search, Sparkles, UserCircle, X } from "lucide-react";
 import api from "../../api/axios";
 import { AuthContext } from "../../context/AuthContext";
-import { subscribeForegroundMessages, syncExistingPushToken } from "../../firebase/messaging";
+import { showLocalNotification, subscribeForegroundMessages, syncExistingPushToken } from "../../firebase/messaging";
 
 export default function Navbar({ sidebarOpen = false, onOpenSidebar = () => {} }) {
   const navigate = useNavigate();
@@ -45,10 +45,36 @@ export default function Navbar({ sidebarOpen = false, onOpenSidebar = () => {} }
       const title = payload?.notification?.title || payload?.data?.title || "StudyGenie AI";
       const body = payload?.notification?.body || payload?.data?.body || "";
       const route = payload?.data?.route || "/notifications";
+      const tag = payload?.data?.tag || (payload?.data?.notificationId ? `sg-${payload.data.notificationId}` : "");
+      const isRich = String(payload?.data?.pushStyle || "clean").toLowerCase() === "rich";
       const image = payload?.data?.image || payload?.notification?.image || "";
+      let actions = [];
+      let actionRoutes = {};
+      if (isRich) {
+        try {
+          if (payload?.data?.actions) actions = JSON.parse(payload.data.actions);
+        } catch {
+          actions = [];
+        }
+        try {
+          if (payload?.data?.actionRoutes) actionRoutes = JSON.parse(payload.data.actionRoutes);
+        } catch {
+          actionRoutes = {};
+        }
+      }
       if (body) {
-        // Show rich in-app toast instead of poking the OS shade while the user is already inside the app.
         showToast({ title, body, route, image, badgeLabel: payload?.data?.badgeLabel || "StudyGenie AI" });
+        // Deduplicated by tag (60s guard inside showLocalNotification) so Chrome shade gets
+        // exactly ONE real alert even when testing while the page is open.
+        showLocalNotification({
+          title,
+          body,
+          route,
+          tag,
+          image: isRich ? image : "",
+          actions: isRich ? actions : [],
+          actionRoutes: isRich ? actionRoutes : {},
+        });
       }
     }).then((fn) => {
       if (active) unsub = fn;

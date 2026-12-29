@@ -132,9 +132,9 @@ class PushNotificationSystemTest(unittest.TestCase):
             ist_1810 = datetime(2026, 12, 29, 18, 10, tzinfo=IST)
             summary1 = notification_service.dispatch_due_study_reminders_all_users(now=ist_1810, source="test")
             self.assertEqual(summary1["remindersCreated"], 8)  # 4 slots * 2 users
-            self.assertEqual(summary1["pushSent"], 1)  # Ravi's 6 PM slot pushed with normal urgency + 4h TTL
+            self.assertEqual(summary1["pushSent"], 1)  # Ravi's 6 PM slot pushed with high urgency + 4h TTL
             self.assertEqual(fake_fcm.sent_messages[0]["webpush"]["headers"]["TTL"], "14400")
-            self.assertEqual(fake_fcm.sent_messages[0]["webpush"]["headers"]["Urgency"], "normal")
+            self.assertEqual(fake_fcm.sent_messages[0]["webpush"]["headers"]["Urgency"], "high")
             self.assertFalse(fake_fcm.sent_messages[0]["webpush"]["notification"]["renotify"])
 
             # Simulated backend restart / second cron tick -> ZERO duplicates!
@@ -338,7 +338,7 @@ class PushNotificationSystemTest(unittest.TestCase):
                 self.assertEqual(wp_notif["title"], "StudyGenie AI")
                 self.assertNotIn("image", wp_notif)
                 self.assertNotIn("actions", wp_notif)
-                self.assertEqual(wp_notif["tag"], "sg-test")
+                self.assertEqual(wp_notif["tag"], f"sg-{notif['_id']}")
 
             # Switch user preference to "rich" -> OS shade now carries banner + 2 actions
             self.client.put("/api/notifications/preferences", headers=self.headers, json={"pushStyle": "rich"})

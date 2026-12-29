@@ -441,6 +441,14 @@ export default function Notifications() {
         </div>
 
         {/* Helpful setup guidance when needed */}
+        {support.permission === "denied" && (
+          <p className="mt-3 flex items-start gap-2 rounded-xl border border-red-400/35 bg-red-500/10 p-3 text-xs leading-5 text-red-100">
+            <AlertTriangle size={15} className="mt-0.5 shrink-0 text-red-300" />
+            <span>
+              <b>Chrome blocked notifications for this site.</b> Tap the icon next to the address bar → <b>Permissions</b> → <b>Notifications</b> → <b>Allow</b>, then tap <b>Enable Background Push</b> again. (Also check <b>Chrome → Settings → Safety Check</b>.)
+            </span>
+          </p>
+        )}
         {support.needsIOSInstall && (
           <p className="mt-3 flex items-start gap-2 rounded-xl border border-sky-400/25 bg-sky-400/10 p-3 text-xs text-sky-100">
             <Smartphone size={15} className="mt-0.5 shrink-0" />

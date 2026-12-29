@@ -203,6 +203,7 @@ def create_notification(
             prefs = get_user_preferences(user_row)
             push_style = prefs["pushStyle"]
 
+            unique_tag = f"sg-{slot_key}" if slot_key else f"sg-{doc['_id']}"
             if push_style == "clean":
                 clean_os = push_templates.build_clean_os_payload(
                     user_oid,
@@ -211,6 +212,7 @@ def create_notification(
                     item_title=str(meta.get("itemTitle") or ""),
                     slot_label=str(meta.get("slot") or ""),
                     is_test=bool(meta.get("test")),
+                    tag=unique_tag,
                 )
                 os_title = clean_os["title"]
                 os_body = clean_os["body"]
@@ -218,7 +220,7 @@ def create_notification(
             else:
                 os_title = doc["title"]
                 os_body = doc["message"]
-                os_tag = f"sg-{slot_key}" if slot_key else f"sg-{doc['_id']}"
+                os_tag = unique_tag
 
             push_res = push_service.send_push_to_user(
                 user_oid,

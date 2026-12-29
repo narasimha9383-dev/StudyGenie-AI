@@ -247,10 +247,9 @@ def send_push_to_user(
         else [120, 60, 120]
     )
 
-    is_immediate_material = str(category or "").lower() in {
-        "pdf", "notes", "qa", "quiz_pdf", "10_mark", "quiz", "flashcards", "material_ready",
-    }
-    webpush_urgency = "high" if is_immediate_material else "normal"
+    # Use high urgency so Android Doze / Xiaomi HyperOS delivers the 4 daily reminders
+    # and test/material alerts promptly instead of deferring them silently.
+    webpush_urgency = "high"
 
     data_payload = {
         "title": str(title)[:160],

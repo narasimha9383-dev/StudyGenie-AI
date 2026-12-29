@@ -326,6 +326,7 @@ def build_clean_os_payload(
     item_title: str = "",
     slot_label: str = "",
     is_test: bool = False,
+    tag: str = "",
 ) -> dict[str, str]:
     """Build a calm, trustworthy, native-app-style OS push notification payload.
 
@@ -333,13 +334,13 @@ def build_clean_os_payload(
       - Consistent brand identity ("StudyGenie AI")
       - Short, factual study-status sentence (no hype, no emojis, no ALL CAPS)
       - No promotional banners or CTA buttons in the OS shade (rich visuals stay in-app)
-      - Stable per-category tag so alerts update cleanly instead of piling up
+      - Per-notification unique tag so distinct alerts pop up instead of being silently swallowed
     """
     if is_test:
         return {
             "title": "StudyGenie AI",
             "body": "Notifications are enabled on this device. Your scheduled study reminders are ready.",
-            "tag": "sg-test",
+            "tag": tag or "sg-test",
         }
 
     tpl_key = resolve_template_key(category)
@@ -362,7 +363,7 @@ def build_clean_os_payload(
         return {
             "title": "StudyGenie AI",
             "body": body,
-            "tag": f"sg-material-{str(category or 'ready').lower()}",
+            "tag": tag or f"sg-material-{str(category or 'ready').lower()}",
         }
 
     stats = build_personalization_hook(user_oid) if user_oid is not None else {}
@@ -393,5 +394,5 @@ def build_clean_os_payload(
     return {
         "title": "StudyGenie AI",
         "body": f"{prefix}: {detail}",
-        "tag": f"sg-slot-{tpl_key}",
+        "tag": tag or f"sg-slot-{tpl_key}",
     }
