@@ -107,10 +107,13 @@ def get_user_preferences(user_doc: dict[str, Any] | None) -> dict[str, Any]:
     raw_slots = raw.get("slots") if isinstance(raw.get("slots"), dict) else {}
     slots = {code: (raw_slots.get(code, True) is not False) for code in DEFAULT_SLOTS_ENABLED}
     _, norm_tz = _safe_zoneinfo(raw.get("timezone"))
+    raw_style = str(raw.get("pushStyle") or "clean").strip().lower()
+    push_style = raw_style if raw_style in {"clean", "rich"} else "clean"
     return {
         "dailyReminders": raw.get("dailyReminders", True) is not False,
         "materialReady": raw.get("materialReady", True) is not False,
         "emailReminders": raw.get("emailReminders", False) is True,
+        "pushStyle": push_style,
         "timezone": norm_tz,
         "slots": slots,
     }
@@ -166,6 +169,7 @@ def create_notification(
         final_vibrate = vibrate if vibrate is not None else tpl["vibrate"]
         final_badge_label = str(badge_label or tpl["badgeLabel"] or "").strip()
         final_accent = str(accent or tpl["accent"] or "#39ff14").strip()
+        meta = metadata if isinstance(metadata, dict) else {}
 
         now = created_at or utc_now()
         doc: dict[str, Any] = {
@@ -188,20 +192,41 @@ def create_notification(
             "timezone": str(user_timezone or DEFAULT_TIMEZONE),
             "deliveryStatus": "in_app_only",
             "pushStats": {"sent": 0, "failed": 0, "invalidRemoved": 0},
-            "metadata": metadata if isinstance(metadata, dict) else {},
+            "metadata": meta,
             "createdAt": now,
         }
         res = db.notifications.insert_one(doc)
         doc["_id"] = res.inserted_id
 
         if send_push:
+            user_row = db.users.find_one({"_id": user_oid}, {"notificationPreferences": 1}) or {}
+            prefs = get_user_preferences(user_row)
+            push_style = prefs["pushStyle"]
+
+            if push_style == "clean":
+                clean_os = push_templates.build_clean_os_payload(
+                    user_oid,
+                    notif_type=str(notif_type or "info"),
+                    category=str(category or "general"),
+                    item_title=str(meta.get("itemTitle") or ""),
+                    slot_label=str(meta.get("slot") or ""),
+                    is_test=bool(meta.get("test")),
+                )
+                os_title = clean_os["title"]
+                os_body = clean_os["body"]
+                os_tag = clean_os["tag"]
+            else:
+                os_title = doc["title"]
+                os_body = doc["message"]
+                os_tag = f"sg-{slot_key}" if slot_key else f"sg-{doc['_id']}"
+
             push_res = push_service.send_push_to_user(
                 user_oid,
-                title=doc["title"],
-                body=doc["message"],
+                title=os_title,
+                body=os_body,
                 route=doc["route"] or "/notifications",
                 category=doc["category"],
-                tag=f"sg-{slot_key}" if slot_key else f"sg-{doc['_id']}",
+                tag=os_tag,
                 notification_id=str(doc["_id"]),
                 ttl_seconds=ttl_seconds,
                 slogan_id=slogan_id,
@@ -209,9 +234,11 @@ def create_notification(
                 actions=final_actions,
                 vibrate=final_vibrate,
                 badge_label=final_badge_label,
+                push_style=push_style,
             )
             delivery_status = push_res.get("status") or "in_app_only"
             doc["deliveryStatus"] = delivery_status
+            doc["pushStyle"] = push_style
             doc["pushStats"] = {
                 "sent": int(push_res.get("sent") or 0),
                 "failed": int(push_res.get("failed") or 0),
@@ -220,7 +247,7 @@ def create_notification(
             }
             db.notifications.update_one(
                 {"_id": doc["_id"]},
-                {"$set": {"deliveryStatus": delivery_status, "pushStats": doc["pushStats"]}},
+                {"$set": {"deliveryStatus": delivery_status, "pushStyle": push_style, "pushStats": doc["pushStats"]}},
             )
 
         return doc, True
@@ -546,11 +573,14 @@ def update_preferences(user_oid, payload: dict[str, Any]) -> dict[str, Any]:
 
     raw_tz = payload.get("timezone", current["timezone"])
     _, norm_tz = _safe_zoneinfo(raw_tz)
+    raw_style = str(payload.get("pushStyle", current.get("pushStyle", "clean")) or "clean").strip().lower()
+    next_style = raw_style if raw_style in {"clean", "rich"} else current.get("pushStyle", "clean")
 
     next_prefs = {
         "dailyReminders": bool(payload["dailyReminders"]) if "dailyReminders" in payload else current["dailyReminders"],
         "materialReady": bool(payload["materialReady"]) if "materialReady" in payload else current["materialReady"],
         "emailReminders": bool(payload["emailReminders"]) if "emailReminders" in payload else current["emailReminders"],
+        "pushStyle": next_style,
         "timezone": norm_tz,
         "slots": next_slots,
     }

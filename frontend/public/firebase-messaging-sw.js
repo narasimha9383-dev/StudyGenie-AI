@@ -41,12 +41,13 @@ messaging.onBackgroundMessage((payload) => {
     return undefined;
   }
   const data = payload?.data || {};
-  const title = data.title || "Hey buddy! Study time! 📚";
-  const body = data.body || "Come back to StudyGenie AI and focus on your future!";
+  const isRich = String(data.pushStyle || "clean").toLowerCase() === "rich";
+  const title = data.title || "StudyGenie AI";
+  const body = data.body || "Open your workspace when you are ready to continue studying.";
   const route = data.route || "/notifications";
-  const tag = data.tag || `studygenie-${Date.now()}`;
-  const image = data.image || "";
-  const parsedActions = safeParseJson(data.actions, []);
+  const tag = data.tag || `studygenie-${data.category || "reminder"}`;
+  const image = isRich ? (data.image || "") : "";
+  const parsedActions = isRich ? safeParseJson(data.actions, []) : [];
   const actions = Array.isArray(parsedActions)
     ? parsedActions
         .slice(0, 2)
@@ -54,8 +55,7 @@ messaging.onBackgroundMessage((payload) => {
         .map((a) => ({ action: String(a.action), title: String(a.title) }))
     : [];
   const actionRoutes = safeParseJson(data.actionRoutes, {});
-  const parsedVibrate = safeParseJson(data.vibrate, [120, 60, 120]);
-  const vibrate = Array.isArray(parsedVibrate) && parsedVibrate.length ? parsedVibrate : [120, 60, 120];
+  const parsedVibrate = isRich ? safeParseJson(data.vibrate, [120, 60, 120]) : null;
 
   const options = {
     body,
@@ -64,7 +64,6 @@ messaging.onBackgroundMessage((payload) => {
     tag,
     renotify: false,
     requireInteraction: false,
-    vibrate,
     data: {
       route,
       clickUrl: data.clickUrl || route,
@@ -73,6 +72,9 @@ messaging.onBackgroundMessage((payload) => {
       category: data.category || "focus_reminder",
     },
   };
+  if (isRich && Array.isArray(parsedVibrate) && parsedVibrate.length) {
+    options.vibrate = parsedVibrate;
+  }
   if (image) {
     options.image = image;
   }

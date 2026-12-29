@@ -316,3 +316,82 @@ def decorate_notification(
         "actions": actions,
         "actionRoutes": action_routes,
     }
+
+
+def build_clean_os_payload(
+    user_oid,
+    *,
+    notif_type: str,
+    category: str,
+    item_title: str = "",
+    slot_label: str = "",
+    is_test: bool = False,
+) -> dict[str, str]:
+    """Build a calm, trustworthy, native-app-style OS push notification payload.
+
+    Designed specifically to avoid Chrome Android's on-device spam classifier:
+      - Consistent brand identity ("StudyGenie AI")
+      - Short, factual study-status sentence (no hype, no emojis, no ALL CAPS)
+      - No promotional banners or CTA buttons in the OS shade (rich visuals stay in-app)
+      - Stable per-category tag so alerts update cleanly instead of piling up
+    """
+    if is_test:
+        return {
+            "title": "StudyGenie AI",
+            "body": "Notifications are enabled on this device. Your scheduled study reminders are ready.",
+            "tag": "sg-test",
+        }
+
+    tpl_key = resolve_template_key(category)
+    if notif_type == "material_ready" or tpl_key == "material_ready":
+        kind_noun = {
+            "pdf": "PDF summary",
+            "notes": "study notes",
+            "qa": "Q&A notes",
+            "quiz_pdf": "quiz PDF",
+            "10_mark": "10-mark answer sheet",
+            "quiz": "practice quiz",
+            "flashcards": "flashcard deck",
+        }.get(str(category or "").lower(), "study material")
+        clean_name = str(item_title or "").strip()[:60]
+        body = (
+            f'Your {kind_noun} for "{clean_name}" is ready to view.'
+            if clean_name
+            else f"Your {kind_noun} is ready to view in your workspace."
+        )
+        return {
+            "title": "StudyGenie AI",
+            "body": body,
+            "tag": f"sg-material-{str(category or 'ready').lower()}",
+        }
+
+    stats = build_personalization_hook(user_oid) if user_oid is not None else {}
+    cards = int(stats.get("unlearnedCards") or 0)
+    weak = int(stats.get("weakQuizzes") or 0)
+    pdfs = int(stats.get("pdfCount") or 0)
+
+    slot_text = {
+        "morning": ("6:00 AM", "morning study plan"),
+        "afternoon": ("12:00 PM", "midday notes review"),
+        "productivity": ("3:00 PM", "afternoon flashcard review"),
+        "evening": ("6:00 PM", "evening revision"),
+    }.get(tpl_key, (slot_label or "", "study session"))
+
+    when_label = slot_label or slot_text[0]
+    session_name = slot_text[1]
+    prefix = f"{when_label} {session_name}" if when_label else f"Time for your {session_name}"
+
+    if tpl_key == "productivity" and cards > 0:
+        detail = f"{cards} flashcard{'s are' if cards != 1 else ' is'} queued for review."
+    elif tpl_key == "evening" and weak > 0:
+        detail = f"{weak} quiz topic{'s' if weak != 1 else ''} ready to revise."
+    elif tpl_key == "morning" and pdfs > 0:
+        detail = f"{pdfs} study PDF{'s' if pdfs != 1 else ''} available in your planner."
+    else:
+        detail = "Open your workspace when you are ready to continue."
+
+    return {
+        "title": "StudyGenie AI",
+        "body": f"{prefix}: {detail}",
+        "tag": f"sg-slot-{tpl_key}",
+    }

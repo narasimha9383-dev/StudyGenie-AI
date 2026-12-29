@@ -189,12 +189,13 @@ def send_push_to_user(
     actions: list[dict[str, str]] | None = None,
     vibrate: list[int] | None = None,
     badge_label: str = "",
+    push_style: str = "clean",
 ) -> dict[str, Any]:
     """Send a real FCM Web Push notification to all active devices of a user.
 
-    Returns:
-      {"status": "sent"|"partial"|"failed"|"no_devices"|"unconfigured",
-       "sent": int, "failed": int, "invalidRemoved": int, "lastError": str}
+    ``push_style="clean"`` (default) sends a minimal, native-app-style notification
+    (icon + badge + title + calm factual text, no shade hero image or CTA buttons)
+    to avoid Chrome Android's on-device spam warning while keeping rich visuals inside the app.
     """
     db = get_db()
     devices = list(db.pushsubscriptions.find({"user": user_oid, "active": True}))
@@ -211,10 +212,11 @@ def send_push_to_user(
             "lastError": "FIREBASE_SERVICE_ACCOUNT_JSON is missing or invalid on the backend.",
         }
 
+    is_rich = str(push_style or "clean").strip().lower() == "rich"
     origin = _get_app_origin()
     clean_route = route if route.startswith("/") else f"/{route or 'notifications'}"
     click_url = f"{origin}{clean_route}"
-    safe_tag = tag or f"studygenie-{category}-{int(utc_now().timestamp())}"
+    safe_tag = tag or f"studygenie-{category}"
     clamped_ttl = max(300, min(86400 * 7, int(ttl_seconds or 14400)))
 
     raw_image = str(image or "").strip()
@@ -261,6 +263,7 @@ def send_push_to_user(
         "sloganId": str(slogan_id or ""),
         "sentAt": utc_now().isoformat(),
         "badgeLabel": str(badge_label or "")[:80],
+        "pushStyle": "rich" if is_rich else "clean",
     }
     if full_image_url:
         data_payload["image"] = full_image_url
@@ -269,7 +272,8 @@ def send_push_to_user(
             [{"action": a["action"], "title": a["title"]} for a in clean_actions]
         )
         data_payload["actionRoutes"] = json.dumps(action_routes)
-    data_payload["vibrate"] = json.dumps(vibrate_pattern)
+    if is_rich:
+        data_payload["vibrate"] = json.dumps(vibrate_pattern)
 
     webpush_action_cls = getattr(messaging, "WebpushNotificationAction", None)
     webpush_actions = (
@@ -277,7 +281,7 @@ def send_push_to_user(
             webpush_action_cls(action=a["action"], title=a["title"])
             for a in clean_actions
         ]
-        if (clean_actions and webpush_action_cls is not None)
+        if (is_rich and clean_actions and webpush_action_cls is not None)
         else None
     )
 
@@ -300,12 +304,13 @@ def send_push_to_user(
                 "tag": safe_tag,
                 "renotify": False,
                 "require_interaction": False,
-                "vibrate": vibrate_pattern,
             }
-            if full_image_url:
-                notif_kwargs["image"] = full_image_url
-            if webpush_actions:
-                notif_kwargs["actions"] = webpush_actions
+            if is_rich:
+                notif_kwargs["vibrate"] = vibrate_pattern
+                if full_image_url:
+                    notif_kwargs["image"] = full_image_url
+                if webpush_actions:
+                    notif_kwargs["actions"] = webpush_actions
 
             msg = messaging.Message(
                 token=token,

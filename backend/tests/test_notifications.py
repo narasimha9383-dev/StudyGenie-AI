@@ -318,6 +318,8 @@ class PushNotificationSystemTest(unittest.TestCase):
                 headers=self.headers,
                 json={"token": "rich_push_test_device_token_1234567890"},
             )
+            # Default pushStyle="clean": OS shade gets calm native-app text (no banner/buttons),
+            # while the in-app notification doc keeps the rich banner + 2 quick actions!
             for cat, expected_banner in (
                 ("morning", "/push-banner-morning.png"),
                 ("afternoon", "/push-banner-afternoon.png"),
@@ -330,11 +332,22 @@ class PushNotificationSystemTest(unittest.TestCase):
                 notif = resp.get_json()["notification"]
                 self.assertEqual(notif["image"], expected_banner)
                 self.assertEqual(len(notif["actions"]), 2)
+                self.assertEqual(notif["pushStyle"], "clean")
                 last_msg = fake_fcm.sent_messages[-1]
-                self.assertTrue(last_msg["webpush"]["notification"]["image"].endswith(expected_banner))
-                self.assertEqual(len(last_msg["webpush"]["notification"]["actions"]), 2)
-                action_routes = json.loads(last_msg["data"]["actionRoutes"])
-                self.assertEqual(len(action_routes), 2)
+                wp_notif = last_msg["webpush"]["notification"]
+                self.assertEqual(wp_notif["title"], "StudyGenie AI")
+                self.assertNotIn("image", wp_notif)
+                self.assertNotIn("actions", wp_notif)
+                self.assertEqual(wp_notif["tag"], "sg-test")
+
+            # Switch user preference to "rich" -> OS shade now carries banner + 2 actions
+            self.client.put("/api/notifications/preferences", headers=self.headers, json={"pushStyle": "rich"})
+            resp_rich = self.client.post("/api/notifications/test-push", headers=self.headers, json={"category": "morning"})
+            self.assertEqual(resp_rich.status_code, 201)
+            self.assertEqual(resp_rich.get_json()["notification"]["pushStyle"], "rich")
+            rich_msg = fake_fcm.sent_messages[-1]
+            self.assertTrue(rich_msg["webpush"]["notification"]["image"].endswith("/push-banner-morning.png"))
+            self.assertEqual(len(rich_msg["webpush"]["notification"]["actions"]), 2)
 
     def test_firebase_admin_message_encoder_serializes_image_and_actions(self):
         from firebase_admin import messaging as real_messaging
@@ -363,8 +376,8 @@ class PushNotificationSystemTest(unittest.TestCase):
         with patch.object(push_service, "get_firebase_messaging", return_value=_CapturingMessaging()):
             res = push_service.send_push_to_user(
                 self.user_id,
-                title="Hey Ravi! Wake up!",
-                body="Study time!",
+                title="StudyGenie AI",
+                body="6:00 AM morning study plan: open your workspace when you are ready.",
                 route="/planner",
                 category="morning",
                 image="/push-banner-morning.png",
@@ -372,7 +385,8 @@ class PushNotificationSystemTest(unittest.TestCase):
                     {"action": "study", "title": "Start Studying", "route": "/planner"},
                     {"action": "plan", "title": "View Plan", "route": "/planner"},
                 ],
-                vibrate=[180, 80, 180],
+                vibrate=[120, 60, 120],
+                push_style="rich",
             )
         self.assertEqual(res["status"], "sent")
         encoded = captured[0]
@@ -385,8 +399,26 @@ class PushNotificationSystemTest(unittest.TestCase):
                 {"action": "plan", "title": "View Plan"},
             ],
         )
-        self.assertEqual(wp_notif["vibrate"], [180, 80, 180])
+        self.assertEqual(wp_notif["vibrate"], [120, 60, 120])
         self.assertEqual(json.loads(encoded["data"]["actionRoutes"])["study"], "/planner")
+
+        # Clean mode serializes with zero image/actions/vibrate in OS shade
+        with patch.object(push_service, "get_firebase_messaging", return_value=_CapturingMessaging()):
+            res_clean = push_service.send_push_to_user(
+                self.user_id,
+                title="StudyGenie AI",
+                body="Your study notes are ready to view.",
+                route="/notes",
+                category="notes",
+                image="/push-banner-material.png",
+                actions=[{"action": "open", "title": "Open Now", "route": "/notes"}],
+                push_style="clean",
+            )
+        self.assertEqual(res_clean["status"], "sent")
+        clean_wp = captured[1]["webpush"]["notification"]
+        self.assertNotIn("image", clean_wp)
+        self.assertNotIn("actions", clean_wp)
+        self.assertNotIn("vibrate", clean_wp)
 
 
 if __name__ == "__main__":

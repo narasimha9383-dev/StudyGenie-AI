@@ -107,6 +107,7 @@ export default function Notifications() {
   const [prefs, setPrefs] = useState({
     dailyReminders: true,
     materialReady: true,
+    pushStyle: "clean",
     timezone: "Asia/Kolkata",
     slots: { "06": true, "12": true, "15": true, "18": true },
   });
@@ -120,6 +121,7 @@ export default function Notifications() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [enablingPush, setEnablingPush] = useState(false);
+  const [testCooldown, setTestCooldown] = useState(0);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
@@ -152,6 +154,7 @@ export default function Notifications() {
         setPrefs({
           dailyReminders: data.preferences.dailyReminders !== false,
           materialReady: data.preferences.materialReady !== false,
+          pushStyle: data.preferences.pushStyle === "rich" ? "rich" : "clean",
           timezone: data.preferences.timezone || "Asia/Kolkata",
           slots: {
             "06": true,
@@ -179,6 +182,12 @@ export default function Notifications() {
     const id = setInterval(() => setClockNow(Date.now()), 60000);
     return () => clearInterval(id);
   }, []);
+
+  useEffect(() => {
+    if (testCooldown <= 0) return undefined;
+    const id = setTimeout(() => setTestCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => clearTimeout(id);
+  }, [testCooldown]);
 
   const enablePush = async () => {
     setEnablingPush(true);
@@ -285,7 +294,12 @@ export default function Notifications() {
         const status = notif.deliveryStatus;
         const lastErr = notif.pushStats?.lastError || "";
         if (status === "sent" || status === "partial") {
-          setNotice("Test push sent once via Firebase! Check your notification shade (and avoid tapping repeatedly so Chrome doesn't throttle alerts).");
+          setTestCooldown(15);
+          setNotice(
+            prefs.pushStyle === "clean"
+              ? "Clean alert sent via Firebase! (StudyGenie AI + short status text in your phone shade, full banner inside the app.)"
+              : "Rich banner push sent via Firebase! Check your notification shade."
+          );
         } else if (status === "no_devices") {
           setNotice("Saved in-app! Tap 'Enable Background Push' above to receive it on your phone even when closed.");
         } else if (status === "unconfigured") {
@@ -381,11 +395,12 @@ export default function Notifications() {
             </button>
             <button
               type="button"
-              disabled={busy}
+              disabled={busy || testCooldown > 0}
               onClick={sendTest}
               className="inline-flex items-center gap-2 rounded-xl border border-[#39ff14]/40 bg-[#39ff14]/10 px-3.5 py-2.5 text-xs font-semibold text-[#b8ffad] transition hover:bg-[#39ff14]/20 disabled:opacity-50"
             >
-              <Sparkles size={14} className="text-[#65ff45]" /> Send Test Push
+              <Sparkles size={14} className="text-[#65ff45]" />
+              {testCooldown > 0 ? `Wait ${testCooldown}s` : "Send Test Push"}
             </button>
           </div>
         </div>
@@ -543,6 +558,45 @@ export default function Notifications() {
               className="h-4 w-4 accent-[#39ff14]"
             />
           </label>
+        </div>
+
+        {/* Phone Shade Delivery Style (Clean by default to avoid Chrome spam warnings) */}
+        <div className="rounded-xl border border-white/10 bg-black/25 p-3.5">
+          <p className="text-xs font-semibold text-white">Phone Notification Style</p>
+          <p className="mt-0.5 text-[11px] text-zinc-400">
+            Rich banners &amp; action buttons always appear inside the app. Choose how alerts appear in your phone notification shade:
+          </p>
+          <div className="mt-2.5 grid gap-2 sm:grid-cols-2">
+            {[
+              [
+                "clean",
+                "Clean & Spam-Safe (Recommended)",
+                "Calendar/WhatsApp style: StudyGenie AI + calm factual status. No promo banners or buttons in the shade.",
+              ],
+              [
+                "rich",
+                "Rich Banner in Shade",
+                "Shows hero banner + 2 quick-action buttons directly in the shade (best on custom domains).",
+              ],
+            ].map(([mode, title, desc]) => {
+              const active = prefs.pushStyle === mode;
+              return (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => savePrefs({ pushStyle: mode })}
+                  className={`rounded-xl border p-3 text-left transition ${
+                    active
+                      ? "border-[#39ff14]/55 bg-[#39ff14]/10 text-white"
+                      : "border-white/10 bg-black/30 text-zinc-400 hover:border-white/25"
+                  }`}
+                >
+                  <p className={`text-xs font-semibold ${active ? "text-[#b8ffad]" : "text-zinc-200"}`}>{title}</p>
+                  <p className="mt-1 text-[11px] leading-4 text-zinc-400">{desc}</p>
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
