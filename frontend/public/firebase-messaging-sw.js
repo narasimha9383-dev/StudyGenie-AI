@@ -26,16 +26,19 @@ self.addEventListener("activate", (event) => {
 // Fires when a real push notification arrives while the website is closed,
 // minimized, or the user is watching YouTube / using Instagram / other apps.
 messaging.onBackgroundMessage((payload) => {
+  // When FCM includes a webpush.notification payload, the browser displays it automatically.
+  if (payload?.notification?.title || payload?.notification?.body) {
+    return undefined;
+  }
   const data = payload?.data || {};
-  const notif = payload?.notification || {};
-  const title = notif.title || data.title || "Hey buddy! Study time! 📚";
-  const body = notif.body || data.body || "Come back to StudyGenie AI and focus on your future!";
+  const title = data.title || "Hey buddy! Study time! 📚";
+  const body = data.body || "Come back to StudyGenie AI and focus on your future!";
   const route = data.route || "/notifications";
-  const tag = data.tag || notif.tag || `studygenie-${Date.now()}`;
+  const tag = data.tag || `studygenie-${Date.now()}`;
 
   return self.registration.showNotification(title, {
     body,
-    icon: notif.icon || "/icon-192x192.png",
+    icon: "/icon-192x192.png",
     badge: "/favicon-96x96.png",
     tag,
     renotify: true,

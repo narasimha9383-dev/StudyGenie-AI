@@ -156,6 +156,17 @@ def remove_device(user_oid, device_id: str) -> dict[str, str]:
     return {"message": "Device removed from push notifications."}
 
 
+def get_firebase_project_id() -> str:
+    """Return the non-secret project_id of the initialized Firebase Admin app."""
+    try:
+        from core.auth import get_firebase_app
+
+        app = get_firebase_app()
+        return str(getattr(app, "project_id", "") or "") if app is not None else ""
+    except Exception:
+        return ""
+
+
 def send_push_to_user(
     user_oid,
     *,
@@ -172,16 +183,22 @@ def send_push_to_user(
 
     Returns:
       {"status": "sent"|"partial"|"failed"|"no_devices"|"unconfigured",
-       "sent": int, "failed": int, "invalidRemoved": int}
+       "sent": int, "failed": int, "invalidRemoved": int, "lastError": str}
     """
     db = get_db()
     devices = list(db.pushsubscriptions.find({"user": user_oid, "active": True}))
     if not devices:
-        return {"status": "no_devices", "sent": 0, "failed": 0, "invalidRemoved": 0}
+        return {"status": "no_devices", "sent": 0, "failed": 0, "invalidRemoved": 0, "lastError": ""}
 
     messaging = get_firebase_messaging()
     if messaging is None:
-        return {"status": "unconfigured", "sent": 0, "failed": 0, "invalidRemoved": 0}
+        return {
+            "status": "unconfigured",
+            "sent": 0,
+            "failed": 0,
+            "invalidRemoved": 0,
+            "lastError": "FIREBASE_SERVICE_ACCOUNT_JSON is missing or invalid on the backend.",
+        }
 
     origin = _get_app_origin()
     clean_route = route if route.startswith("/") else f"/{route or 'notifications'}"
@@ -204,6 +221,7 @@ def send_push_to_user(
     sent = 0
     failed = 0
     invalid_removed = 0
+    last_error = ""
     now = utc_now()
 
     for device in devices:
@@ -231,18 +249,6 @@ def send_push_to_user(
                     ),
                     fcm_options=messaging.WebpushFCMOptions(link=click_url),
                 ),
-                android=messaging.AndroidConfig(
-                    priority="high",
-                    ttl=timedelta(seconds=clamped_ttl),
-                    notification=messaging.AndroidNotification(
-                        title=str(title)[:160],
-                        body=str(body)[:500],
-                        icon="ic_launcher",
-                        color="#39ff14",
-                        tag=safe_tag,
-                        click_action=click_url,
-                    ),
-                ),
             )
             messaging.send(msg)
             sent += 1
@@ -251,6 +257,7 @@ def send_push_to_user(
                 {"$set": {"lastSentAt": now, "failureCount": 0, "updatedAt": now}},
             )
         except Exception as exc:
+            last_error = str(exc)[:240]
             if _is_permanent_token_error(exc, messaging):
                 db.pushsubscriptions.delete_one({"_id": device["_id"]})
                 invalid_removed += 1
@@ -276,4 +283,5 @@ def send_push_to_user(
         "sent": sent,
         "failed": failed,
         "invalidRemoved": invalid_removed,
+        "lastError": "" if status == "sent" else last_error,
     }

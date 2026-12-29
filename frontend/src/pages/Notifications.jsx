@@ -71,6 +71,7 @@ export default function Notifications() {
   const [unreadCount, setUnreadCount] = useState(0);
   const [devices, setDevices] = useState([]);
   const [pushConfigured, setPushConfigured] = useState(true);
+  const [firebaseProjectId, setFirebaseProjectId] = useState("");
   const [schedule, setSchedule] = useState(DEFAULT_SLOTS);
   const [timezones, setTimezones] = useState(["Asia/Kolkata", "UTC"]);
   const [sloganCount, setSloganCount] = useState(128);
@@ -108,6 +109,7 @@ export default function Notifications() {
       setUnreadCount(Number(data.unreadCount || 0));
       setDevices(data.devices || []);
       if (typeof data.pushConfigured === "boolean") setPushConfigured(data.pushConfigured);
+      setFirebaseProjectId(String(data.firebaseProjectId || ""));
       if (Array.isArray(data.schedule) && data.schedule.length) setSchedule(data.schedule);
       if (Array.isArray(data.availableTimezones) && data.availableTimezones.length) {
         const detected = getLocalTimezone();
@@ -241,14 +243,15 @@ export default function Notifications() {
         setUnreadCount((c) => c + 1);
         emitRefresh();
         const status = notif.deliveryStatus;
+        const lastErr = notif.pushStats?.lastError || "";
         if (status === "sent" || status === "partial") {
           setNotice("Real push notification sent to your device! Check your phone/desktop notification tray.");
         } else if (status === "no_devices") {
           setNotice("Saved in-app! Tap 'Enable Background Push' above to receive it on your phone even when closed.");
         } else if (status === "unconfigured") {
-          setNotice("Saved in-app! Add FIREBASE_SERVICE_ACCOUNT_JSON on the backend to enable live FCM delivery.");
+          setError("Server FCM is not configured yet. Add FIREBASE_SERVICE_ACCOUNT_JSON (from studygenie-ai-d11b0) in Vercel Environment Variables and redeploy.");
         } else {
-          setNotice("Test reminder saved in-app (push delivery reported a temporary error).");
+          setError(`Push delivery failed: ${lastErr || "Unknown FCM error"}. Check that FIREBASE_SERVICE_ACCOUNT_JSON is from studygenie-ai-d11b0 and refresh this device.`);
         }
       }
     } catch (requestError) {
@@ -346,15 +349,32 @@ export default function Notifications() {
             </span>
           </p>
         )}
-        {(!pushConfigured || !support.vapidConfigured) && (
+        {(!pushConfigured || !support.vapidConfigured || (firebaseProjectId && firebaseProjectId !== "studygenie-ai-d11b0")) && (
           <div className="mt-3 flex items-start gap-2 rounded-xl border border-amber-400/25 bg-amber-400/10 p-3 text-xs leading-5 text-amber-100">
             <AlertTriangle size={15} className="mt-0.5 shrink-0 text-amber-300" />
             <span>
               {!support.vapidConfigured && "Add VITE_FIREBASE_VAPID_KEY in Vercel Environment Variables (Firebase → Project Settings → Cloud Messaging → Web Push certificates). "}
-              {!pushConfigured && "Add FIREBASE_SERVICE_ACCOUNT_JSON on your backend so Firebase Admin can dispatch real device pushes."}
+              {!pushConfigured && "Add FIREBASE_SERVICE_ACCOUNT_JSON (from studygenie-ai-d11b0) in Vercel Environment Variables and redeploy. "}
+              {firebaseProjectId && firebaseProjectId !== "studygenie-ai-d11b0" && `Firebase project mismatch: backend uses "${firebaseProjectId}" instead of "studygenie-ai-d11b0". Replace FIREBASE_SERVICE_ACCOUNT_JSON with the key from studygenie-ai-d11b0 and redeploy.`}
             </span>
           </div>
         )}
+
+        {/* Live Push Readiness Strip */}
+        <div className="mt-4 flex flex-wrap gap-2 text-[11px]">
+          <span className={`rounded-full border px-2.5 py-1 ${support.permission === "granted" ? "border-[#39ff14]/35 bg-[#39ff14]/10 text-[#65ff45]" : "border-white/10 bg-black/30 text-zinc-400"}`}>
+            Browser: {support.permission}
+          </span>
+          <span className={`rounded-full border px-2.5 py-1 ${devices.length > 0 ? "border-[#39ff14]/35 bg-[#39ff14]/10 text-[#65ff45]" : "border-amber-400/30 bg-amber-400/10 text-amber-200"}`}>
+            Devices: {devices.length}
+          </span>
+          <span className={`rounded-full border px-2.5 py-1 ${support.vapidConfigured ? "border-[#39ff14]/35 bg-[#39ff14]/10 text-[#65ff45]" : "border-red-400/35 bg-red-500/10 text-red-200"}`}>
+            VAPID: {support.vapidConfigured ? "OK" : "Missing"}
+          </span>
+          <span className={`rounded-full border px-2.5 py-1 ${pushConfigured && (!firebaseProjectId || firebaseProjectId === "studygenie-ai-d11b0") ? "border-[#39ff14]/35 bg-[#39ff14]/10 text-[#65ff45]" : "border-red-400/35 bg-red-500/10 text-red-200"}`}>
+            Server FCM: {pushConfigured ? (firebaseProjectId || "OK") : "Not set"}
+          </span>
+        </div>
 
         {/* Registered Devices */}
         {devices.length > 0 && (

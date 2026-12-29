@@ -184,6 +184,7 @@ def create_notification(
                 "sent": int(push_res.get("sent") or 0),
                 "failed": int(push_res.get("failed") or 0),
                 "invalidRemoved": int(push_res.get("invalidRemoved") or 0),
+                "lastError": str(push_res.get("lastError") or ""),
             }
             db.notifications.update_one(
                 {"_id": doc["_id"]},
@@ -513,6 +514,7 @@ def get_push_status(user_oid, *, is_admin: bool = False) -> dict[str, Any]:
     user = get_db().users.find_one({"_id": user_oid}, {"notificationPreferences": 1}) or {}
     info: dict[str, Any] = {
         "pushConfigured": push_service.is_push_configured(),
+        "firebaseProjectId": push_service.get_firebase_project_id(),
         "registeredDevices": len(devices),
         "devices": devices,
         "preferences": get_user_preferences(user),
