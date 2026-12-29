@@ -23,10 +23,10 @@ TEMPLATES: dict[str, dict[str, Any]] = {
     "morning": {
         "key": "morning",
         "label": "Morning 6 AM",
-        "badgeLabel": "6:00 AM · Morning Boost",
+        "badgeLabel": "6:00 AM · Morning Study Plan",
         "banner": "/push-banner-morning.png",
         "accent": "#39ff14",
-        "vibrate": [180, 80, 180, 80, 260],
+        "vibrate": [120, 60, 120],
         "defaultRoute": "/planner",
         "actions": [
             {"action": "study", "title": "Start Studying", "route": "/planner"},
@@ -36,10 +36,10 @@ TEMPLATES: dict[str, dict[str, Any]] = {
     "afternoon": {
         "key": "afternoon",
         "label": "Afternoon 12 PM",
-        "badgeLabel": "12:00 PM · Midday Check-In",
+        "badgeLabel": "12:00 PM · Midday Study Check-In",
         "banner": "/push-banner-afternoon.png",
         "accent": "#00e5ff",
-        "vibrate": [160, 100, 200],
+        "vibrate": [120, 60, 120],
         "defaultRoute": "/notes",
         "actions": [
             {"action": "notes", "title": "Open Notes", "route": "/notes"},
@@ -49,10 +49,10 @@ TEMPLATES: dict[str, dict[str, Any]] = {
     "productivity": {
         "key": "productivity",
         "label": "Sprint 3 PM",
-        "badgeLabel": "3:00 PM · Focus Sprint",
+        "badgeLabel": "3:00 PM · Afternoon Flashcards",
         "banner": "/push-banner-productivity.png",
         "accent": "#ffb300",
-        "vibrate": [120, 60, 120, 60, 300],
+        "vibrate": [120, 60, 120],
         "defaultRoute": "/flashcards",
         "actions": [
             {"action": "cards", "title": "Flashcards", "route": "/flashcards"},
@@ -62,10 +62,10 @@ TEMPLATES: dict[str, dict[str, Any]] = {
     "evening": {
         "key": "evening",
         "label": "Evening 6 PM",
-        "badgeLabel": "6:00 PM · Revision Fire",
+        "badgeLabel": "6:00 PM · Evening Revision",
         "banner": "/push-banner-evening.png",
         "accent": "#a855f7",
-        "vibrate": [220, 100, 220, 100, 320],
+        "vibrate": [120, 60, 120],
         "defaultRoute": "/quiz",
         "actions": [
             {"action": "quiz", "title": "Revision Quiz", "route": "/quiz"},
@@ -78,7 +78,7 @@ TEMPLATES: dict[str, dict[str, Any]] = {
         "badgeLabel": "Material Ready",
         "banner": "/push-banner-material.png",
         "accent": "#39ff14",
-        "vibrate": [200, 70, 280],
+        "vibrate": [140, 60, 140],
         "defaultRoute": "/notes",
         "actions": [
             {"action": "open", "title": "Open Now", "route": "/notes"},

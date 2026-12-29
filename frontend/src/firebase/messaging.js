@@ -132,6 +132,22 @@ export async function syncExistingPushToken() {
   }
 }
 
+const recentlyShownTags = new Map();
+
+function markTagShown(tag) {
+  if (!tag) return true;
+  const now = Date.now();
+  for (const [k, ts] of recentlyShownTags.entries()) {
+    if (now - ts > 60000) recentlyShownTags.delete(k);
+  }
+  const prev = recentlyShownTags.get(tag);
+  if (prev && now - prev < 60000) {
+    return false;
+  }
+  recentlyShownTags.set(tag, now);
+  return true;
+}
+
 export async function showLocalNotification({
   title,
   body,
@@ -144,6 +160,11 @@ export async function showLocalNotification({
 }) {
   if (typeof window === "undefined" || !("Notification" in window)) return false;
   if (Notification.permission !== "granted") return false;
+
+  const finalTag = tag || `sg-fg-${Date.now()}`;
+  if (!markTagShown(finalTag)) {
+    return false;
+  }
 
   const cleanActions = Array.isArray(actions)
     ? actions
@@ -168,9 +189,9 @@ export async function showLocalNotification({
     body: body || "",
     icon: "/icon-192x192.png",
     badge: "/favicon-96x96.png",
-    tag: tag || `sg-fg-${Date.now()}`,
-    renotify: true,
-    vibrate: Array.isArray(vibrate) && vibrate.length ? vibrate : [200, 100, 200, 100, 300],
+    tag: finalTag,
+    renotify: false,
+    vibrate: Array.isArray(vibrate) && vibrate.length ? vibrate : [120, 60, 120],
     data: { route, actionRoutes: resolvedActionRoutes },
   };
   if (image) {

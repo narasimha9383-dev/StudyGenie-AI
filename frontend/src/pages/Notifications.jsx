@@ -21,7 +21,6 @@ import {
   getLocalTimezone,
   getPushSupportInfo,
   registerPushToken,
-  showLocalNotification,
 } from "../firebase/messaging";
 
 const FILTERS = [
@@ -39,10 +38,10 @@ const DEFAULT_SLOTS = [
 ];
 
 const DEFAULT_TEMPLATES = [
-  { key: "morning", label: "Morning 6 AM", badgeLabel: "6:00 AM · Morning Boost", banner: "/push-banner-morning.png", accent: "#39ff14" },
-  { key: "afternoon", label: "Afternoon 12 PM", badgeLabel: "12:00 PM · Midday Check-In", banner: "/push-banner-afternoon.png", accent: "#00e5ff" },
-  { key: "productivity", label: "Sprint 3 PM", badgeLabel: "3:00 PM · Focus Sprint", banner: "/push-banner-productivity.png", accent: "#ffb300" },
-  { key: "evening", label: "Evening 6 PM", badgeLabel: "6:00 PM · Revision Fire", banner: "/push-banner-evening.png", accent: "#a855f7" },
+  { key: "morning", label: "Morning 6 AM", badgeLabel: "6:00 AM · Morning Study Plan", banner: "/push-banner-morning.png", accent: "#39ff14" },
+  { key: "afternoon", label: "Afternoon 12 PM", badgeLabel: "12:00 PM · Midday Study Check-In", banner: "/push-banner-afternoon.png", accent: "#00e5ff" },
+  { key: "productivity", label: "Sprint 3 PM", badgeLabel: "3:00 PM · Afternoon Flashcards", banner: "/push-banner-productivity.png", accent: "#ffb300" },
+  { key: "evening", label: "Evening 6 PM", badgeLabel: "6:00 PM · Evening Revision", banner: "/push-banner-evening.png", accent: "#a855f7" },
   { key: "material_ready", label: "Material Ready", badgeLabel: "Material Ready", banner: "/push-banner-material.png", accent: "#39ff14" },
 ];
 
@@ -286,16 +285,7 @@ export default function Notifications() {
         const status = notif.deliveryStatus;
         const lastErr = notif.pushStats?.lastError || "";
         if (status === "sent" || status === "partial") {
-          await showLocalNotification({
-            title: notif.title,
-            body: notif.message,
-            route: notif.route || "/notifications",
-            tag: `sg-${notif._id}`,
-            image: notif.image || "",
-            actions: notif.actions || [],
-            vibrate: notif.vibrate || null,
-          });
-          setNotice("Rich push sent! Check your notification shade (also try closing Chrome right after tapping to verify background mode).");
+          setNotice("Test push sent once via Firebase! Check your notification shade (and avoid tapping repeatedly so Chrome doesn't throttle alerts).");
         } else if (status === "no_devices") {
           setNotice("Saved in-app! Tap 'Enable Background Push' above to receive it on your phone even when closed.");
         } else if (status === "unconfigured") {

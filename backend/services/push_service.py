@@ -240,10 +240,15 @@ def send_push_to_user(
             action_routes[act_id] = act_route
 
     vibrate_pattern = (
-        [max(20, min(1000, int(v))) for v in vibrate[:8]]
+        [max(20, min(500, int(v))) for v in vibrate[:6]]
         if isinstance(vibrate, list) and vibrate
-        else [200, 100, 200, 100, 300]
+        else [120, 60, 120]
     )
+
+    is_immediate_material = str(category or "").lower() in {
+        "pdf", "notes", "qa", "quiz_pdf", "10_mark", "quiz", "flashcards", "material_ready",
+    }
+    webpush_urgency = "high" if is_immediate_material else "normal"
 
     data_payload = {
         "title": str(title)[:160],
@@ -293,7 +298,7 @@ def send_push_to_user(
                 "icon": f"{origin}/icon-192x192.png",
                 "badge": f"{origin}/favicon-96x96.png",
                 "tag": safe_tag,
-                "renotify": True,
+                "renotify": False,
                 "require_interaction": False,
                 "vibrate": vibrate_pattern,
             }
@@ -308,7 +313,7 @@ def send_push_to_user(
                 webpush=messaging.WebpushConfig(
                     headers={
                         "TTL": str(clamped_ttl),
-                        "Urgency": "high",
+                        "Urgency": webpush_urgency,
                     },
                     notification=messaging.WebpushNotification(**notif_kwargs),
                     fcm_options=messaging.WebpushFCMOptions(link=click_url),

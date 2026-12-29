@@ -54,15 +54,15 @@ messaging.onBackgroundMessage((payload) => {
         .map((a) => ({ action: String(a.action), title: String(a.title) }))
     : [];
   const actionRoutes = safeParseJson(data.actionRoutes, {});
-  const parsedVibrate = safeParseJson(data.vibrate, [200, 100, 200, 100, 300]);
-  const vibrate = Array.isArray(parsedVibrate) && parsedVibrate.length ? parsedVibrate : [200, 100, 200, 100, 300];
+  const parsedVibrate = safeParseJson(data.vibrate, [120, 60, 120]);
+  const vibrate = Array.isArray(parsedVibrate) && parsedVibrate.length ? parsedVibrate : [120, 60, 120];
 
   const options = {
     body,
     icon: "/icon-192x192.png",
     badge: "/favicon-96x96.png",
     tag,
-    renotify: true,
+    renotify: false,
     requireInteraction: false,
     vibrate,
     data: {

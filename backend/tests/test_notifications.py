@@ -132,9 +132,10 @@ class PushNotificationSystemTest(unittest.TestCase):
             ist_1810 = datetime(2026, 12, 29, 18, 10, tzinfo=IST)
             summary1 = notification_service.dispatch_due_study_reminders_all_users(now=ist_1810, source="test")
             self.assertEqual(summary1["remindersCreated"], 8)  # 4 slots * 2 users
-            self.assertEqual(summary1["pushSent"], 1)  # Ravi's 6 PM slot pushed with high urgency + 4h TTL
+            self.assertEqual(summary1["pushSent"], 1)  # Ravi's 6 PM slot pushed with normal urgency + 4h TTL
             self.assertEqual(fake_fcm.sent_messages[0]["webpush"]["headers"]["TTL"], "14400")
-            self.assertEqual(fake_fcm.sent_messages[0]["webpush"]["headers"]["Urgency"], "high")
+            self.assertEqual(fake_fcm.sent_messages[0]["webpush"]["headers"]["Urgency"], "normal")
+            self.assertFalse(fake_fcm.sent_messages[0]["webpush"]["notification"]["renotify"])
 
             # Simulated backend restart / second cron tick -> ZERO duplicates!
             summary2 = notification_service.dispatch_due_study_reminders_all_users(now=ist_1810, source="restart")
@@ -190,8 +191,9 @@ class PushNotificationSystemTest(unittest.TestCase):
             # Dead token automatically cleaned up from DB!
             remaining = push_service.list_devices(self.user_id)
             self.assertEqual(len(remaining), 2)
-            # Material-ready alerts use 24h TTL for offline reconnect delivery
+            # Material-ready alerts use 24h TTL + high urgency for instant reconnect delivery
             self.assertEqual(fake_fcm.sent_messages[0]["webpush"]["headers"]["TTL"], "86400")
+            self.assertEqual(fake_fcm.sent_messages[0]["webpush"]["headers"]["Urgency"], "high")
 
     def test_device_token_rebinds_securely_and_isolates_users(self):
         shared_tok = "shared_physical_device_token_1234567890"
