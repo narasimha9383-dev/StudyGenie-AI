@@ -3,13 +3,13 @@ import { getAnalytics, isSupported as isAnalyticsSupported } from "firebase/anal
 import { getAuth } from "firebase/auth";
 
 const defaultConfig = {
-  apiKey: "AIzaSyDDehAdsiPNlDiR_3-JrXvT1kn0g7rskww",
-  authDomain: "characterverse-be0dc.firebaseapp.com",
-  projectId: "characterverse-be0dc",
-  storageBucket: "characterverse-be0dc.firebasestorage.app",
-  messagingSenderId: "695728126637",
-  appId: "1:695728126637:web:4d0129cfd87ccff309e424",
-  measurementId: "G-57NRS1J9EW",
+  apiKey: "AIzaSyAqMKK5sn3GvN2kswUpxowAtlaNKHt02H0",
+  authDomain: "studygenie-ai-d11b0.firebaseapp.com",
+  projectId: "studygenie-ai-d11b0",
+  storageBucket: "studygenie-ai-d11b0.firebasestorage.app",
+  messagingSenderId: "383256405075",
+  appId: "1:383256405075:web:f9a101f2e13b8ccf6ed2a6",
+  measurementId: "G-CVEREBQFFG",
 };
 
 // Prefer VITE_FIREBASE_* environment variables when provided, falling back to
