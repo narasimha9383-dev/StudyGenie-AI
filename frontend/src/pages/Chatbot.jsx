@@ -23,6 +23,161 @@ const QWEN_PROVIDER = {
   privacy: "Private",
 };
 
+function renderInline(text) {
+  const parts = [];
+  const pattern = /(\[[^\]]+\]\(https?:\/\/[^\s)]+\)|\*\*[^*]+\*\*|`[^`]+`)/g;
+  let last = 0;
+  let match;
+  let key = 0;
+  while ((match = pattern.exec(text)) !== null) {
+    if (match.index > last) parts.push(text.slice(last, match.index));
+    const token = match[0];
+    const linkMatch = token.match(/^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/);
+    if (linkMatch) {
+      parts.push(
+        <a
+          key={key++}
+          href={linkMatch[2]}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-[#65ff45] underline decoration-[#65ff45]/40 hover:decoration-[#65ff45]"
+        >
+          {linkMatch[1]}
+        </a>,
+      );
+    } else if (token.startsWith("**") && token.endsWith("**")) {
+      parts.push(
+        <strong key={key++} className="font-semibold text-white">
+          {token.slice(2, -2)}
+        </strong>,
+      );
+    } else if (token.startsWith("`") && token.endsWith("`")) {
+      parts.push(
+        <code key={key++} className="rounded bg-black/30 px-1 py-0.5 text-xs text-[#a5ff92]">
+          {token.slice(1, -1)}
+        </code>,
+      );
+    }
+    last = pattern.lastIndex;
+  }
+  if (last < text.length) parts.push(text.slice(last));
+  return parts;
+}
+
+function FormattedAnswer({ content }) {
+  const lines = String(content || "").split(/\r?\n/);
+  return (
+    <div className="space-y-1.5">
+      {lines.map((raw, i) => {
+        const line = raw.trim();
+        if (!line) return <div key={i} className="h-1.5" />;
+        const headingMatch = line.match(/^(#{1,4})\s+(.+)$/);
+        if (headingMatch) {
+          return (
+            <h3 key={i} className="pt-2 text-sm font-semibold text-[#65ff45]">
+              {renderInline(headingMatch[2])}
+            </h3>
+          );
+        }
+        const bulletMatch = line.match(/^[-*•]\s+(.+)$/);
+        if (bulletMatch) {
+          return (
+            <div key={i} className="flex gap-2 pl-2">
+              <span className="text-[#65ff45]">•</span>
+              <span>{renderInline(bulletMatch[1])}</span>
+            </div>
+          );
+        }
+        return <p key={i}>{renderInline(line)}</p>;
+      })}
+    </div>
+  );
+}
+
+function DiagramCard({ diagram }) {
+  if (!diagram) return null;
+  const isSchematic = diagram.diagram_origin === "original_schematic";
+  const isPdf = diagram.diagram_origin === "uploaded_pdf";
+  const badge = isPdf
+    ? "From your PDF"
+    : isSchematic
+      ? "Original schematic"
+      : diagram.verification_status === "inspected_svg_labels"
+        ? "Verified SVG labels"
+        : "Verified source diagram";
+
+  const nodeMap = Object.fromEntries((diagram.nodes || []).map((n) => [n.id, n.label]));
+
+  return (
+    <figure className="mt-3 overflow-hidden rounded-xl border border-[#39ff14]/25 bg-[#0c1517] p-3">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <figcaption className="text-xs font-semibold text-white">
+          {diagram.title}
+        </figcaption>
+        <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${isSchematic ? "border border-amber-300/30 bg-amber-300/10 text-amber-200" : "border border-[#39ff14]/30 bg-[#39ff14]/10 text-[#65ff45]"}`}>
+          {badge}
+        </span>
+      </div>
+      {diagram.image_url ? (
+        <a href={diagram.source_url || diagram.image_url} target="_blank" rel="noopener noreferrer">
+          <img
+            src={diagram.image_url}
+            alt={diagram.title}
+            loading="lazy"
+            className="max-h-80 w-full rounded-lg bg-white/95 object-contain p-2"
+          />
+        </a>
+      ) : isSchematic && diagram.nodes?.length ? (
+        <div className="space-y-2 rounded-lg border border-white/10 bg-[#111d20] p-3">
+          <div className="flex flex-wrap gap-2">
+            {diagram.nodes.map((node) => (
+              <div
+                key={node.id}
+                className="rounded-lg border border-[#39ff14]/35 bg-[#16262a] px-2.5 py-1.5 text-xs font-medium text-zinc-100"
+              >
+                {node.label}
+              </div>
+            ))}
+          </div>
+          {diagram.edges?.length ? (
+            <div className="space-y-1 border-t border-white/10 pt-2 text-[11px] text-zinc-300">
+              {diagram.edges.map((edge, idx) => (
+                <div key={idx} className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-white">{nodeMap[edge.from] || edge.from}</span>
+                  <span className="text-[#65ff45]">→</span>
+                  {edge.label ? (
+                    <span className="rounded bg-[#39ff14]/10 px-1.5 py-0.5 text-[10px] text-[#9aff84]">
+                      {edge.label}
+                    </span>
+                  ) : null}
+                  {edge.label ? <span className="text-[#65ff45]">→</span> : null}
+                  <span className="text-white">{nodeMap[edge.to] || edge.to}</span>
+                </div>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+      {diagram.note ? (
+        <p className="mt-2 text-[11px] text-amber-200/90">{diagram.note}</p>
+      ) : null}
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400">
+        <span>{diagram.attribution}</span>
+        {diagram.source_url ? (
+          <a
+            href={diagram.source_url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-[#65ff45] hover:underline"
+          >
+            View source
+          </a>
+        ) : null}
+      </div>
+    </figure>
+  );
+}
+
 export default function Chatbot() {
   const [messages, setMessages] = useState([
     {
@@ -34,6 +189,7 @@ export default function Chatbot() {
     },
   ]);
   const [input, setInput] = useState("");
+  const [questionType, setQuestionType] = useState("standard");
   const [loading, setLoading] = useState(false);
   const [readyCount, setReadyCount] = useState(null);
   const [processedPdfs, setProcessedPdfs] = useState([]);
@@ -104,6 +260,7 @@ export default function Chatbot() {
       const { data } = await api.post("/chat", {
         question,
         pdfId: selectedPdfId || undefined,
+        questionType: questionType === "10_mark" ? "10_mark" : undefined,
       });
       setMessages((items) => [
         ...items,
@@ -111,7 +268,11 @@ export default function Chatbot() {
           role: "assistant",
           content: data.answer || "I could not generate a response.",
           sources: data.sources || [],
+          externalSources: data.externalSources || [],
+          crossChecked: data.crossChecked === true,
+          diagrams: data.diagrams || [],
           mode: data.mode || "unknown",
+          answer_source: data.answer_source,
           is_from_pdf: data.is_from_pdf === true,
           confidence: data.confidence,
           llm_provider: data.llm_provider || "local",
@@ -225,7 +386,18 @@ export default function Chatbot() {
               <div
                 className={`max-w-[85%] rounded-2xl px-4 py-3 text-sm leading-7 ${message.role === "user" ? "bg-[#39ff14] text-[#071006]" : "border border-white/10 bg-[#1a292c] text-zinc-100 shadow-[0_8px_24px_rgba(0,0,0,.2)]"}`}
               >
-                {message.content}
+                {message.role === "assistant" ? (
+                  <FormattedAnswer content={message.content} />
+                ) : (
+                  message.content
+                )}
+                {message.role === "assistant" && message.diagrams?.length ? (
+                  <div className="mt-2 space-y-2">
+                    {message.diagrams.map((diagram, dIdx) => (
+                      <DiagramCard key={`${index}-d-${dIdx}`} diagram={diagram} />
+                    ))}
+                  </div>
+                ) : null}
                 {message.role === "assistant" &&
                 message.mode === "insufficient_context" ? (
                   <p className="mt-3 border-t border-amber-300/20 pt-2 text-xs text-amber-200">
@@ -235,6 +407,11 @@ export default function Chatbot() {
                   message.mode === "retrieval_error" ? (
                   <p className="mt-3 border-t border-red-300/20 pt-2 text-xs text-red-200">
                     ⚠ The PDF search is temporarily unavailable. Please try again.
+                  </p>
+                ) : message.role === "assistant" &&
+                  message.mode === "online_search" ? (
+                  <p className="mt-3 border-t border-cyan-300/20 pt-2 text-xs text-cyan-200">
+                    🌐 Answered using authoritative external research{message.crossChecked ? " (cross-checked across multiple independent sources)" : ""}.
                   </p>
                 ) : message.role === "assistant" &&
                   message.mode === "general_tutor" ? (
@@ -252,14 +429,15 @@ export default function Chatbot() {
                 message.is_from_pdf &&
                 typeof message.confidence === "number" ? (
                   <p className="mt-3 border-t border-white/10 pt-2 text-xs text-zinc-400">
-                    ✓ Answer found in your PDF · Confidence:{" "}
+                    ✓ Answer found in your PDF{message.externalSources?.length ? " + supplemented with verified research" : ""} · Confidence:{" "}
                     {Math.round(message.confidence * 100)}%
                   </p>
                 ) : null}
-                {message.sources?.length ? (
+                {message.sources?.some((s) => !s?.url) ? (
                   <p className="mt-3 border-t border-white/10 pt-2 text-xs text-zinc-400">
-                    Sources:{" "}
+                    PDF Sources:{" "}
                     {message.sources
+                      .filter((s) => !s?.url)
                       .map((source) =>
                         source.page_number
                           ? `Page ${source.page_number}`
@@ -267,6 +445,24 @@ export default function Chatbot() {
                       )
                       .join(", ")}
                   </p>
+                ) : null}
+                {message.externalSources?.length ? (
+                  <div className="mt-2 border-t border-white/10 pt-2 text-xs text-zinc-400">
+                    <span className="font-medium text-zinc-300">Researched References: </span>
+                    <div className="mt-1 flex flex-wrap gap-2">
+                      {message.externalSources.map((src, sIdx) => (
+                        <a
+                          key={`${index}-ext-${sIdx}`}
+                          href={src.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="rounded-md border border-[#39ff14]/20 bg-[#0c1517] px-2 py-0.5 text-[11px] text-[#65ff45] hover:border-[#39ff14]/60 hover:underline"
+                        >
+                          {src.title || src.domain || src.url}
+                        </a>
+                      ))}
+                    </div>
+                  </div>
                 ) : null}
                 <LLMBadge message={message} />
               </div>
@@ -289,17 +485,35 @@ export default function Chatbot() {
           <div ref={bottomRef} />
         </div>
         <div className="border-t border-white/10 bg-[#142326]/90 p-4">
-          <div className="mb-3 flex flex-wrap gap-2">
-            {prompts.map((prompt) => (
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap gap-2">
+              {prompts.map((prompt) => (
+                <button
+                  key={prompt}
+                  onClick={() => send(prompt)}
+                  disabled={unavailable || loading}
+                  className="rounded-full border border-[#39ff14]/20 bg-[#182a2d] px-3 py-1.5 text-xs text-zinc-300 transition hover:border-[#39ff14]/60 hover:text-[#65ff45] disabled:opacity-40"
+                >
+                  {prompt}
+                </button>
+              ))}
+            </div>
+            <div className="inline-flex rounded-full border border-white/10 bg-[#0c1517] p-0.5 text-[11px]">
               <button
-                key={prompt}
-                onClick={() => send(prompt)}
-                disabled={unavailable || loading}
-                className="rounded-full border border-[#39ff14]/20 bg-[#182a2d] px-3 py-1.5 text-xs text-zinc-300 transition hover:border-[#39ff14]/60 hover:text-[#65ff45] disabled:opacity-40"
+                type="button"
+                onClick={() => setQuestionType("standard")}
+                className={`rounded-full px-2.5 py-1 transition ${questionType === "standard" ? "bg-[#39ff14] font-semibold text-[#071006]" : "text-zinc-400 hover:text-white"}`}
               >
-                {prompt}
+                Standard
               </button>
-            ))}
+              <button
+                type="button"
+                onClick={() => setQuestionType("10_mark")}
+                className={`rounded-full px-2.5 py-1 transition ${questionType === "10_mark" ? "bg-[#39ff14] font-semibold text-[#071006]" : "text-zinc-400 hover:text-white"}`}
+              >
+                10-Mark Exam
+              </button>
+            </div>
           </div>
           <form
             onSubmit={(event) => {

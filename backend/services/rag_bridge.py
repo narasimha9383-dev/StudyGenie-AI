@@ -104,11 +104,21 @@ def _get_rag_service(provider: str | None = None):
 
                 reranker = None
             llm = LLMService(provider_override=key if (provider or key == "gateway") else None)
+            from ai.generation.web_search_service import WebSearchConfig, WebSearchService
+
+            ws_cfg = WebSearchConfig()
+            # Default live chat research ON unless operator explicitly disables ALLOW_ONLINE_SEARCH=false.
+            raw_allow = os.getenv("ALLOW_ONLINE_SEARCH")
+            if raw_allow is None or not raw_allow.strip():
+                ws_cfg.enabled = True
+            web_svc = WebSearchService(config=ws_cfg)
             svc = RAGService(
                 retrieval_service=retrieval,
                 reranker_service=reranker,
                 llm_service=llm,
+                web_search_service=web_svc,
             )
+            svc.allow_online_search = ws_cfg.enabled
             _RAG_INSTANCES[cache_id] = svc
         return svc
 
@@ -159,7 +169,7 @@ def _cache_get(key: str) -> dict[str, Any] | None:
         if time.monotonic() - created_at > ttl:
             _ANSWER_CACHE.pop(key, None)
             return None
-        if not val or val.get("mode") not in {"rag", "rag_enriched"} or not val.get("sources"):
+        if not val or val.get("mode") not in {"rag", "rag_enriched", "online_search"} or not (val.get("sources") or val.get("externalSources")):
             _ANSWER_CACHE.pop(key, None)
             return None
         _ANSWER_CACHE.move_to_end(key)
@@ -167,7 +177,7 @@ def _cache_get(key: str) -> dict[str, Any] | None:
 
 
 def _cache_set(key: str, val: dict[str, Any]) -> None:
-    if not val or val.get("mode") not in {"rag", "rag_enriched"} or not val.get("sources"):
+    if not val or val.get("mode") not in {"rag", "rag_enriched", "online_search"} or not (val.get("sources") or val.get("externalSources")):
         return
     max_entries = _cache_max_entries()
     with _CACHE_LOCK:
@@ -186,6 +196,7 @@ def answer_question(
     question_type: str | None = None,
     llm_provider: str | None = None,
     conversation_history: list[dict[str, str]] | None = None,
+    pdf_figures: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     safe_history = normalize_conversation_history(conversation_history)
     clean_pdf_ids = [str(p).strip() for p in (pdf_ids or []) if p is not None and str(p).strip()] or None
@@ -205,6 +216,7 @@ def answer_question(
         "pdf_id": str(pdf_id) if pdf_id else None,
         "question_type": question_type,
         "conversation_history": safe_history,
+        "pdf_figures": pdf_figures or [],
     }
     if clean_pdf_ids:
         ask_kwargs["pdf_ids"] = clean_pdf_ids
@@ -216,30 +228,43 @@ def answer_question(
 
     data = raw.get("data") if isinstance(raw, dict) and raw.get("success") is True else (raw if isinstance(raw, dict) else {})
     answer_text = str(data.get("answer") or "AI response unavailable.")
-    is_general = data.get("mode") == "general_tutor"
-    refusal = (not is_general) and (
+    raw_mode = str(data.get("mode") or "llm")
+    is_general = raw_mode == "general_tutor"
+    is_online = raw_mode == "online_search"
+    refusal = (not is_general) and (not is_online) and (
         is_refusal_answer(answer_text)
-        or data.get("mode") == "insufficient_context"
+        or raw_mode == "insufficient_context"
         or data.get("rag_supported") is False
     )
 
     provider_info = rag.llm_service.active_provider_info()
+    ext_sources = data.get("external_sources") or ([] if not is_online else (data.get("sources") or []))
+    final_mode = (
+        "insufficient_context"
+        if refusal
+        else ("general_tutor" if is_general else ("online_search" if is_online else raw_mode))
+    )
     response = {
         "answer": answer_text,
-        "mode": "insufficient_context" if refusal else ("general_tutor" if is_general else (data.get("mode") or "llm")),
+        "mode": final_mode,
         "llm_used": bool(data.get("llm_used") is True),
         "llm_provider": data.get("llm_provider") or provider_info["llm_provider"],
         "llm_model": data.get("llm_model") or provider_info["llm_model"],
-        "rag_supported": (not refusal) and (not is_general) and (data.get("rag_supported") is True),
-        "rag_complete": (not refusal) and (not is_general) and (data.get("rag_complete") is True),
+        "rag_supported": (not refusal) and (not is_general) and (not is_online) and (data.get("rag_supported") is True),
+        "rag_complete": (not refusal) and (not is_general) and (not is_online) and (data.get("rag_complete") is True),
         "sources": [] if (refusal or is_general) else (data.get("sources") or []),
+        "externalSources": [] if (refusal or is_general) else ext_sources,
+        "crossChecked": bool(data.get("cross_checked") is True),
+        "diagrams": [] if refusal else (data.get("diagrams") or []),
+        "diagramPlan": data.get("diagram_plan"),
+        "diagramDecisions": data.get("diagram_decisions") or [],
         "pdfId": data.get("pdfId") or pdf_id,
-        "relatedConcepts": [] if (refusal or is_general) else (data.get("relatedConcepts") or []),
+        "relatedConcepts": [] if (refusal or is_general or is_online) else (data.get("relatedConcepts") or []),
         "confidence": data.get("confidence"),
         "grounding_score": data.get("grounding_score"),
         "coverage_report": data.get("coverage_report"),
         "citation_accuracy": data.get("citation_accuracy"),
-        "is_from_pdf": False if (refusal or is_general) else bool(data.get("is_from_pdf") is True),
+        "is_from_pdf": False if (refusal or is_general or is_online) else bool(data.get("is_from_pdf") is True),
         "retrievalMethod": data.get("retrievalMethod") or "python-rag",
         "answer_source": data.get("answer_source"),
         "questionType": data.get("questionType"),

@@ -1153,6 +1153,15 @@ class RAGService:
 
         print(message, file=sys.stderr, flush=True)
 
+    _STRICT_PDF_ONLY_CUES = re.compile(
+        r"\b(?:only\s+(?:from|in|using)\s+(?:this|the|my)\s+(?:pdf|document|material|notes?)|strictly\s+from\s+(?:this|the|my)\s+(?:pdf|document|material))\b",
+        re.IGNORECASE,
+    )
+
+    @classmethod
+    def _is_strict_pdf_only(cls, question: str) -> bool:
+        return bool(cls._STRICT_PDF_ONLY_CUES.search(question or ""))
+
     # Online Search
 
     def _maybe_online_search(self, question: str) -> List[Dict]:
@@ -1167,67 +1176,155 @@ class RAGService:
 
             return []
 
+    def _research_external(
+        self,
+        question: str,
+        *,
+        missing_subtopics: Optional[List[str]] = None,
+        max_results: int = 5,
+    ) -> Dict[str, Any]:
+        """Run authoritative cross-checked web research when ALLOW_ONLINE_SEARCH is enabled."""
+        if not self.allow_online_search:
+            return {"sources": [], "independent_domains": [], "cross_checked": False}
+
+        research_fn = getattr(self.web_search_service, "research", None)
+        if callable(research_fn):
+            try:
+                res = research_fn(question, subtopics=missing_subtopics or None, max_results=max_results)
+                if isinstance(res, dict) and isinstance(res.get("sources"), list):
+                    return res
+            except Exception as exc:
+                logger.warning("[SEARCH] research failed -> falling back to search(): %s", type(exc).__name__)
+
+        hits = self._maybe_online_search(" ".join(missing_subtopics) if missing_subtopics else question)
+        domains = sorted({str(r.get("domain") or "") for r in hits if isinstance(r, dict) and r.get("domain")})
+        return {
+            "sources": hits,
+            "independent_domains": domains,
+            "cross_checked": len(domains) >= 2,
+        }
+
+    @staticmethod
+    def _format_external_sources(results: List[Dict]) -> List[Dict[str, Any]]:
+        formatted: List[Dict[str, Any]] = []
+        for r in results or []:
+            if not isinstance(r, dict):
+                continue
+            url = str(r.get("url") or "").strip()
+            if not url:
+                continue
+            formatted.append({
+                "source_type": "ONLINE_SEARCH",
+                "url": url,
+                "title": str(r.get("title") or url).strip(),
+                "domain": r.get("domain") or "",
+                "authority_tier": r.get("authority_tier") or "reference",
+                "provider": r.get("provider") or "web",
+            })
+        return formatted
+
     # Answer From Search
 
-    def _answer_from_search(self, question: str, results: List[Dict], pdf_id: str | None) -> Dict:
-        snippets = [str(r.get("snippet") or r.get("title") or "").strip() for r in results if r]
+    def _answer_from_search(
+        self,
+        question: str,
+        results: List[Dict],
+        pdf_id: str | None,
+        *,
+        is_ten_mark: bool = False,
+        cross_checked: bool = False,
+        max_tokens: int | None = None,
+        pdf_figures: Optional[List[Dict]] = None,
+    ) -> Dict:
+        from ai.generation.diagram_service import resolve_diagrams
 
-        context = "\n\n".join(s for s in snippets if s)[: self.max_context_chars]
+        web_blocks = [
+            f"[Source: {r.get('title') or r.get('url')} | {r.get('url')}]\n{str(r.get('snippet') or '').strip()}"
+            for r in results
+            if isinstance(r, dict) and (r.get("snippet") or r.get("title"))
+        ]
+        context_text = "\n\n".join(web_blocks)[: self.max_context_chars]
+        ext_sources = self._format_external_sources(results)
 
         prompt = (
-            self.prompt_service.build_partial_prompt(question, [context])
-            if context
+            self.prompt_service.build_researched_answer_prompt(
+                question,
+                web_blocks,
+                ext_sources,
+                is_ten_mark=is_ten_mark,
+            )
+            if context_text
             else self.prompt_service.build_llm_only_prompt(question)
         )
 
         self._log_pipeline(
-            f"[SEARCH] using {len(results)} "
-            "external result(s) -> ONLINE_SEARCH answer"
+            f"[SEARCH] using {len(results)} authoritative external result(s) "
+            f"cross_checked={cross_checked} -> ONLINE_SEARCH answer"
         )
 
         try:
             answer = self.generate_answer(
                 prompt,
-                system=(self.prompt_service.SYSTEM_GROUNDING),
+                system=(
+                    "You are StudyGenie AI, an academic research assistant. "
+                    "Use ONLY the verified authoritative sources supplied below. "
+                    "Cite exact URLs provided. Never fabricate citations, facts, or diagram claims."
+                ),
+                max_tokens=max_tokens,
             ).strip()
-
             llm_used = bool(answer)
-
         except AnswerGenerationError:
             answer = ""
             llm_used = False
 
         if not answer:
+            # Synthesize clean direct summary from verified authoritative snippets rather than refusing.
+            lines = ["### Additional Researched Information"]
+            for r in results[:4]:
+                snip = str(r.get("snippet") or "").strip()
+                title = str(r.get("title") or r.get("url") or "Source").strip()
+                url = str(r.get("url") or "").strip()
+                if snip:
+                    lines.append(f"- {snip} ([{title}]({url}))" if url else f"- {snip}")
+            answer = "\n\n".join(lines) if len(lines) > 1 else ""
+            llm_used = False
+
+        if not answer:
             return self._insufficient_context_response(question, pdf_id)
 
-        self.successful_requests += 1
-
-        return self.response_formatter.success(
-            {
-                "question": question,
-                "answer": (
-                    "This answer draws on "
-                    "external sources, not "
-                    "your uploaded material.\n\n"
-                    + answer
-                ),
-                "mode": "online_search",
-                "llm_used": llm_used,
-                "rag_supported": False,
-                "rag_complete": False,
-                "is_from_pdf": False,
-                "confidence": 0.0,
-                "sources": [
-                    {"source_type": "ONLINE_SEARCH", "url": r.get("url"), "title": r.get("title")}
-                    for r in results
-                    if r
-                ],
-                "relatedConcepts": [],
-                "retrievalMethod": "online-search",
-                "answer_source": "ONLINE_SEARCH",
-                "pdfId": pdf_id,
-            }
+        diagram_plan, diagrams, diagram_decisions = resolve_diagrams(
+            question,
+            verified_text=context_text + "\n" + answer,
+            pdf_figures=pdf_figures or [],
+            web_search_service=self.web_search_service,
+            allow_online_search=self.allow_online_search,
         )
+        self._log_pipeline(f"[DIAGRAM] decisions={diagram_decisions}")
+
+        self.successful_requests += 1
+        payload: Dict[str, Any] = {
+            "question": question,
+            "answer": answer,
+            "mode": "online_search",
+            "llm_used": llm_used,
+            "rag_supported": False,
+            "rag_complete": False,
+            "is_from_pdf": False,
+            "confidence": 0.0,
+            "sources": ext_sources,
+            "external_sources": ext_sources,
+            "cross_checked": bool(cross_checked),
+            "diagrams": diagrams,
+            "diagram_plan": diagram_plan,
+            "diagram_decisions": diagram_decisions,
+            "relatedConcepts": [],
+            "retrievalMethod": "authoritative-web-research",
+            "answer_source": "ONLINE_SEARCH",
+            "pdfId": pdf_id,
+        }
+        if is_ten_mark:
+            payload["questionType"] = "10_mark"
+        return self.response_formatter.success(payload)
 
     # Insufficient Context Response
 
@@ -1532,6 +1629,7 @@ class RAGService:
         question_type: str | None = None,
         max_answer_tokens: int | None = None,
         conversation_history: List[Dict[str, str]] | None = None,
+        pdf_figures: List[Dict[str, Any]] | None = None,
     ) -> Dict:
         from ai.retrieval.query_analyzer import analyze_query, assess_subtopic_coverage
 
@@ -1883,9 +1981,29 @@ class RAGService:
                         pdf_id,
                     )
 
-            # No Relevant Evidence
+            # No Relevant Evidence -> Authoritative Web Research (when enabled), then General Tutor / Insufficient Context
 
             if evidence_level == "none":
+                if (
+                    self.allow_online_search
+                    and not self._is_unreliable_general_query(question)
+                    and not self._is_strict_pdf_only(question)
+                ):
+                    research_res = self._research_external(question, max_results=5)
+                    web_hits = research_res.get("sources") or []
+                    if web_hits:
+                        result = self._answer_from_search(
+                            question,
+                            web_hits,
+                            pdf_id=pdf_id,
+                            is_ten_mark=is_ten_mark,
+                            cross_checked=bool(research_res.get("cross_checked")),
+                            max_tokens=answer_max_tokens,
+                            pdf_figures=pdf_figures,
+                        )
+                        log_answer_perf()
+                        return result
+
                 if self._should_use_general_fallback(question, is_ten_mark=is_ten_mark):
                     result = self._general_tutor_response(
                         question,
@@ -1896,8 +2014,7 @@ class RAGService:
                     log_answer_perf()
                     return result
 
-                # Strict PDF mode / explicit document question / unreliable query:
-                # fail closed with insufficient_context instead of inventing answers.
+                # Strict PDF mode / explicit document question / unreliable query / offline:
                 log_answer_perf()
                 return self._insufficient_context_response(
                     question,
@@ -2050,6 +2167,20 @@ class RAGService:
                 if figure_note:
                     answer = (f"{answer}" f"{figure_note}")
 
+                from ai.generation.diagram_service import resolve_diagrams
+
+                diagram_plan, diagrams, diagram_decisions = resolve_diagrams(
+                    question,
+                    verified_text="\n".join(context) + "\n" + answer,
+                    pdf_figures=pdf_figures or [],
+                    web_search_service=self.web_search_service,
+                    allow_online_search=self.allow_online_search and not self._is_strict_pdf_only(question),
+                )
+                self._log_pipeline(
+                    f"[SOURCES] pdf_pages={[s.get('page_number') for s in verified_sources]} "
+                    f"external=0 diagrams={diagram_decisions}"
+                )
+
                 self.successful_requests += 1
                 citation_acc = self._verify_inline_citations(answer, verified_sources)
                 ret_lat_ms = round(
@@ -2077,6 +2208,11 @@ class RAGService:
                     "retrieval_latency_ms": ret_lat_ms,
                     "generation_latency_ms": gen_lat_ms,
                     "sources": verified_sources,
+                    "external_sources": [],
+                    "cross_checked": False,
+                    "diagrams": diagrams,
+                    "diagram_plan": diagram_plan,
+                    "diagram_decisions": diagram_decisions,
                     "relatedConcepts": (related_concepts),
                     "retrievalMethod": ("chroma-hybrid-reranked"),
                     "answer_source": "PDF_RAG",
@@ -2095,35 +2231,70 @@ class RAGService:
                 log_answer_perf()
                 return formatted
 
-            # RAG + LLM
+            # RAG + LLM (Partial PDF evidence -> research missing parts when allowed, clearly separated)
 
-            logger.info("[RAG] mode=RAG_PLUS_LLM " "(partial) -> LLM grounded + gap-fill")
+            from ai.generation.diagram_service import resolve_diagrams
+
+            research_hits: List[Dict] = []
+            ext_sources: List[Dict] = []
+            web_blocks: List[str] = []
+            cross_checked = False
+            if (
+                self.allow_online_search
+                and not self._is_unreliable_general_query(question)
+                and not self._is_strict_pdf_only(question)
+            ):
+                research_res = self._research_external(
+                    question,
+                    missing_subtopics=coverage_report.get("missing") or None,
+                    max_results=4,
+                )
+                research_hits = research_res.get("sources") or []
+                cross_checked = bool(research_res.get("cross_checked"))
+                ext_sources = self._format_external_sources(research_hits)
+                web_blocks = [
+                    f"[Source: {r.get('title') or r.get('url')} | {r.get('url')}]\n{str(r.get('snippet') or '').strip()}"
+                    for r in research_hits
+                    if isinstance(r, dict) and (r.get("snippet") or r.get("title"))
+                ]
+
+            logger.info(
+                "[RAG] mode=RAG_PLUS_LLM (partial) external_sources=%d cross_checked=%s",
+                len(ext_sources),
+                cross_checked,
+            )
 
             self._log_pipeline(
-                "[LLM] generating grounded "
-                "answer (mode=RAG_PLUS_LLM%s)"
-                % ("/10_mark" if is_ten_mark else "")
+                "[LLM] generating grounded answer (mode=RAG_PLUS_LLM%s%s)"
+                % ("/10_mark" if is_ten_mark else "", "+RESEARCH" if ext_sources else "")
             )
 
             stage_start = time.perf_counter()
-            prompt = (
-                self.prompt_service
-                .build_ten_mark_prompt(
+            if ext_sources and web_blocks:
+                prompt = self.prompt_service.build_hybrid_pdf_research_prompt(
+                    question,
+                    context,
+                    web_blocks,
+                    ext_sources,
+                    is_ten_mark=is_ten_mark,
+                    coverage_report=coverage_report,
+                    conversation_history=conversation_window,
+                )
+            elif is_ten_mark:
+                prompt = self.prompt_service.build_ten_mark_prompt(
                     question,
                     context,
                     partial=True,
                     conversation_history=conversation_window,
                     coverage_report=coverage_report,
                 )
-                if is_ten_mark
-                else self.prompt_service
-                .build_partial_prompt(
+            else:
+                prompt = self.prompt_service.build_partial_prompt(
                     question,
                     context,
                     conversation_history=conversation_window,
                     coverage_report=coverage_report,
                 )
-            )
             timings["prompt_ms"] = int((time.perf_counter() - stage_start) * 1000)
 
             gen_start = (time.perf_counter())
@@ -2147,13 +2318,24 @@ class RAGService:
             except AnswerGenerationError as error:
                 logger.warning("[RAG] partial LLM failed " "-> returning evidence text")
 
-                answer = (
-                    f"{self._evidence_answer(evidence)}\n\n"
-                    "I found the information above "
-                    "in your uploaded material, but "
-                    "it does not contain enough detail "
-                    "to fully answer the question."
-                )
+                if ext_sources and research_hits:
+                    web_summary = "\n".join(
+                        f"- {str(r.get('snippet') or '').strip()} ([{r.get('title') or r.get('url')}]({r.get('url')}))"
+                        for r in research_hits[:3]
+                        if r.get("snippet")
+                    )
+                    answer = (
+                        f"### A. From Uploaded Study Material\n\n{self._evidence_answer(evidence)}\n\n"
+                        f"### B. Additional Researched Information\n\n{web_summary}"
+                    )
+                else:
+                    answer = (
+                        f"{self._evidence_answer(evidence)}\n\n"
+                        "I found the information above "
+                        "in your uploaded material, but "
+                        "it does not contain enough detail "
+                        "to fully answer the question."
+                    )
 
                 llm_used = False
                 answer_error = str(error)
@@ -2179,13 +2361,19 @@ class RAGService:
                     best_score=best_score,
                 )
 
-            # Strictly verify supporting sources against answer claims
+            # Strictly verify PDF supporting sources against PDF claims (keep Section A honest).
+            verify_text = answer
+            if ext_sources:
+                sec_a = re.split(r"###?\s*B\.\s*Additional\s+Researched", answer, maxsplit=1, flags=re.I)[0]
+                if sec_a.strip():
+                    verify_text = sec_a
+
             if not llm_used and answer_error:
                 verified_sources = [self._source_record(c, resolved_pdf_id) for c in evidence]
                 grounding_score = 1.0
             else:
                 verified_sources, grounding_score = self._verify_supporting_sources(
-                    answer=answer,
+                    answer=verify_text,
                     candidate_chunks=context_chunks,
                     requested_pdf_id=None if is_multi_pdf else resolved_pdf_id,
                     requested_pdf_ids=effective_pdf_ids,
@@ -2193,6 +2381,16 @@ class RAGService:
                 )
 
             if not verified_sources or grounding_score < 0.60:
+                if ext_sources and research_hits:
+                    return self._answer_from_search(
+                        question,
+                        research_hits,
+                        pdf_id=resolved_pdf_id,
+                        is_ten_mark=is_ten_mark,
+                        cross_checked=cross_checked,
+                        max_tokens=answer_max_tokens,
+                        pdf_figures=pdf_figures,
+                    )
                 logger.info(
                     "[RAG] Insufficient verified grounding in enriched mode (grounding=%.2f, sources=%d). Refusing ungrounded answer.",
                     grounding_score,
@@ -2211,8 +2409,20 @@ class RAGService:
             if figure_note:
                 answer = (f"{answer}" f"{figure_note}")
 
+            diagram_plan, diagrams, diagram_decisions = resolve_diagrams(
+                question,
+                verified_text="\n".join(context + web_blocks) + "\n" + answer,
+                pdf_figures=pdf_figures or [],
+                web_search_service=self.web_search_service,
+                allow_online_search=self.allow_online_search and not self._is_strict_pdf_only(question),
+            )
+            self._log_pipeline(
+                f"[SOURCES] pdf_pages={[s.get('page_number') for s in verified_sources]} "
+                f"external={[s.get('domain') for s in ext_sources]} diagrams={diagram_decisions}"
+            )
+
             self.successful_requests += 1
-            citation_acc = self._verify_inline_citations(answer, verified_sources)
+            citation_acc = self._verify_inline_citations(verify_text, verified_sources)
             ret_lat_ms = round(
                 timings.get("retrieve_ms", 0) + timings.get("rank_ms", 0) + timings.get("rerank_ms", 0) + timings.get("classify_ms", 0),
                 2,
@@ -2240,9 +2450,14 @@ class RAGService:
                 "retrieval_latency_ms": ret_lat_ms,
                 "generation_latency_ms": gen_lat_ms,
                 "sources": verified_sources,
+                "external_sources": ext_sources,
+                "cross_checked": cross_checked,
+                "diagrams": diagrams,
+                "diagram_plan": diagram_plan,
+                "diagram_decisions": diagram_decisions,
                 "relatedConcepts": (related_concepts),
-                "retrievalMethod": ("chroma-hybrid-reranked"),
-                "answer_source": "PDF_RAG",
+                "retrievalMethod": ("chroma-hybrid-reranked+research" if ext_sources else "chroma-hybrid-reranked"),
+                "answer_source": "PDF_RAG_AND_RESEARCH" if ext_sources else "PDF_RAG",
                 "pdfId": resolved_pdf_id,
             }
 

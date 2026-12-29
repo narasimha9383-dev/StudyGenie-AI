@@ -264,6 +264,127 @@ Question
 Answer:
 """
 
+    @staticmethod
+    def _format_web_sources(web_sources: List[Dict] | None) -> str:
+        lines: List[str] = []
+        for idx, src in enumerate(web_sources or [], start=1):
+            if not isinstance(src, dict):
+                continue
+            title = str(src.get("title") or "Authoritative Source").strip()
+            url = str(src.get("url") or "").strip()
+            tier = str(src.get("authority_tier") or "reference").replace("_", " ")
+            if url:
+                lines.append(f"{idx}. [{title}]({url}) — {tier}")
+        return "\n".join(lines)
+
+    @classmethod
+    def build_hybrid_pdf_research_prompt(
+        cls,
+        question: str,
+        pdf_context: List[str],
+        web_context: List[str],
+        web_sources: List[Dict] | None = None,
+        *,
+        is_ten_mark: bool = False,
+        coverage_report: Dict | None = None,
+        conversation_history: List[Dict] | None = None,
+    ) -> str:
+        """Synthesize partial PDF evidence + verified authoritative web research clearly separated."""
+        structure = (
+            "Write a complete university-style 10-mark answer organized cleanly into: "
+            "1. Introduction, 2. Definition, 3. Main Components / Main Points, "
+            "4. Detailed Explanation, 5. Architecture / Diagram / Flowchart (when applicable), "
+            "6. Working Process, 7. Suitable Examples, 8. Advantages and Limitations (when relevant), "
+            "9. Conclusion — skipping irrelevant sections."
+            if is_ten_mark
+            else "Organize the answer clearly and concisely for exam preparation without repetition."
+        )
+        source_refs = cls._format_web_sources(web_sources)
+        return f"""
+ROLE: StudyGenie AI, an academic PDF-first research assistant.
+TASK: Answer the student's exact question using the uploaded study material as the
+primary source and authoritative researched sources ONLY to complete missing parts.
+
+STRICT FORMAT & ACCURACY RULES:
+- Clearly separate your answer into these exact two headings:
+  ### A. From Uploaded Study Material
+  ### B. Additional Researched Information
+- Preserve technical terminology, formulas, and definitions from the PDF in Section A.
+- Put only verified facts supported by the researched sources below into Section B,
+  citing them inline using [Source Title](exact_url_from_list_below).
+- NEVER fabricate URLs, page numbers, citations, diagram labels, or facts.
+- Do NOT repeat the same point in both sections.
+- Do NOT include unnecessary apologies or "I couldn't find" messages.
+- {structure}
+
+Uploaded study material (Section A source)
+------------------------------------------
+{cls._join_context(pdf_context)}
+{cls._coverage_block(coverage_report)}{cls._conversation_block(conversation_history)}
+
+Authoritative researched sources (Section B source)
+---------------------------------------------------
+{cls._join_context(web_context)}
+
+Verified Reference Links (use ONLY these exact URLs)
+----------------------------------------------------
+{source_refs}
+
+Question
+--------
+{question}
+
+Answer:
+"""
+
+    @classmethod
+    def build_researched_answer_prompt(
+        cls,
+        question: str,
+        web_context: List[str],
+        web_sources: List[Dict] | None = None,
+        *,
+        is_ten_mark: bool = False,
+    ) -> str:
+        """Synthesize a complete academic answer strictly from verified authoritative external sources."""
+        structure = (
+            "Write a complete university-style 10-mark answer organized cleanly into: "
+            "1. Introduction, 2. Definition, 3. Main Components / Main Points, "
+            "4. Detailed Explanation, 5. Architecture / Diagram / Flowchart (when applicable), "
+            "6. Working Process, 7. Suitable Examples, 8. Advantages and Limitations (when relevant), "
+            "9. Conclusion — skipping irrelevant sections."
+            if is_ten_mark
+            else "Provide a clear, accurate, well-structured explanation with key definitions, steps, and examples when supported."
+        )
+        source_refs = cls._format_web_sources(web_sources)
+        return f"""
+ROLE: StudyGenie AI, an academic research assistant.
+TASK: The uploaded study material did not cover this question, so answer it completely
+using ONLY the verified authoritative sources below.
+
+RULES:
+- Label the answer with the heading: ### Additional Researched Information
+- Cite factual claims inline using ONLY the exact URLs in Verified Reference Links below.
+- Never claim facts came from the uploaded PDF and never invent page numbers or links.
+- Do not confuse related concepts or add unsupported speculation.
+- Avoid repeated refusal messages or unnecessary commentary about missing PDF text.
+- {structure}
+
+Authoritative researched sources
+------------------------------
+{cls._join_context(web_context)}
+
+Verified Reference Links (use ONLY these exact URLs)
+----------------------------------------------------
+{source_refs}
+
+Question
+--------
+{question}
+
+Answer:
+"""
+
     # ------------------------------------------------------------------
     # 10-MARK ANSWER
     # ------------------------------------------------------------------
@@ -282,26 +403,27 @@ Answer:
         if partial:
             gap_rule = (
                 "The context is only partially sufficient. Ground every section "
-                "in the material and state when the material does not cover a detail."
+                "in the material and state concisely when a detail is absent."
             )
         else:
             gap_rule = (
-                "If information required for a section is missing, state that "
-                "the uploaded material does not provide it. Never invent it."
+                "If a sub-section is not relevant or unsupported by the material, "
+                "omit it rather than padding or inventing content."
             )
 
         return f"""
 Write a complete university-style 10-mark answer using the study material below.
 
-Suggested structure:
+Structured format (omit irrelevant sections; avoid repetition):
 1. Introduction
 2. Definition
-3. Main Points
+3. Main Components / Main Points
 4. Detailed Explanation
-5. Diagram — only when supported by the context
-6. Example — only when supported by the context
-7. Advantages / Limitations — only when supported
-8. Conclusion
+5. Architecture / Diagram / Flowchart (when applicable and supported)
+6. Working Process
+7. Suitable Examples (when supported)
+8. Advantages and Limitations (when relevant and supported)
+9. Conclusion
 
 Rules:
 - Derive section titles and sub-headings from the supplied material.

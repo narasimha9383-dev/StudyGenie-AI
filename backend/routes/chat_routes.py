@@ -142,6 +142,23 @@ def chat():
             }
         ), 200
 
+    pdf_figures: list[dict[str, Any]] = []
+    fig_lookup_ids = authorized_pdf_ids or ([requested_pdf_id] if requested_pdf_id else [])
+    if fig_lookup_ids:
+        fig_oids = []
+        for raw_pid in fig_lookup_ids[:10]:
+            try:
+                fig_oids.append(to_object_id(raw_pid, "pdf id"))
+            except Exception:
+                continue
+        if fig_oids:
+            for doc in get_db().pdfs.find({"_id": {"$in": fig_oids}, "user": g.user_oid}, {"metadata.figures": 1}):
+                figs = ((doc.get("metadata") or {}).get("figures") or [])
+                if isinstance(figs, list):
+                    for fig in figs:
+                        if isinstance(fig, dict):
+                            pdf_figures.append(fig)
+
     history = _recent_document_context(g.user_oid, requested_pdf_id) if requested_pdf_id else []
     result = answer_question(
         question=question.strip(),
@@ -151,6 +168,7 @@ def chat():
         question_type=normalized_type,
         llm_provider=normalized_provider,
         conversation_history=history,
+        pdf_figures=pdf_figures,
     )
 
     _save_chat(
@@ -175,12 +193,17 @@ def chat():
             "rag_supported": result.get("rag_supported") is True,
             "rag_complete": result.get("rag_complete") is True,
             "sources": result.get("sources") or [],
+            "externalSources": result.get("externalSources") or [],
+            "crossChecked": result.get("crossChecked") is True,
+            "diagrams": result.get("diagrams") or [],
+            "diagramPlan": result.get("diagramPlan"),
             "is_from_pdf": result.get("is_from_pdf") is True,
             "confidence": result.get("confidence"),
             "grounding_score": result.get("grounding_score"),
             "coverage_report": result.get("coverage_report"),
             "pdfId": result.get("pdfId"),
             "retrievalMethod": result.get("retrievalMethod") or "unknown",
+            "answer_source": result.get("answer_source"),
             "questionType": result.get("questionType"),
         }
     ), 200
